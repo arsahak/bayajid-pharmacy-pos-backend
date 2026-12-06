@@ -13,6 +13,13 @@ const createSale = async (req, res) => {
   try {
     const { storeId, items, payments, customerId, isDue } = req.body;
 
+    // Extra cash kept from the change: only for paid (non-due) sales
+    const rawExtra = Number(req.body.extraCharge);
+    const extraCharge =
+      !isDue && Number.isFinite(rawExtra) && rawExtra > 0
+        ? Math.round(rawExtra * 100) / 100
+        : 0;
+
     // Validate required fields
     if (!storeId) {
       throw new Error("Store ID is required");
@@ -63,12 +70,11 @@ const createSale = async (req, res) => {
         throw new Error(`Price not found for product ${product.name}`);
       }
 
-      // Calculate tax (default to 0% if not specified)
-      const taxRate = product.taxRate || 0;
+      // The shop does not charge tax: any taxRate left on a product is ignored
       const itemSubtotal = unitPrice * item.quantity;
       const itemDiscount = item.discount || 0;
-      const itemTax = ((itemSubtotal - itemDiscount) * taxRate) / 100;
-      const itemTotal = itemSubtotal - itemDiscount + itemTax;
+      const itemTax = 0;
+      const itemTotal = itemSubtotal - itemDiscount;
 
       saleItems.push({
         productId: item.productId,
@@ -128,6 +134,18 @@ const createSale = async (req, res) => {
     const saleCount = await Sale.countDocuments();
     const saleNo = `SALE-${Date.now()}-${saleCount}`;
 
+    // Order-level discount (membership + cart discount) from the POS,
+    // applied on top of item discounts; never more than what is left to pay
+    const rawOrderDiscount = Number(req.body.orderDiscount);
+    const orderDiscount =
+      Number.isFinite(rawOrderDiscount) && rawOrderDiscount > 0
+        ? Math.min(
+            Math.round(rawOrderDiscount * 100) / 100,
+            Math.max(0, subtotal - totalDiscount)
+          )
+        : 0;
+    totalDiscount += orderDiscount;
+
     // Calculate final total
     const finalTotal = subtotal - totalDiscount + tax;
 
@@ -144,6 +162,7 @@ const createSale = async (req, res) => {
       cashierId: req.userId,
       status: isDue ? "due" : "completed",
       dueAmount: isDue ? finalTotal : 0,
+      extraCharge,
     });
 
     await sale.save({ session });
@@ -316,6 +335,7 @@ const getSalesStats = async (req, res) => {
       totalRevenue: sales.reduce((sum, sale) => sum + sale.total, 0),
       totalDiscount: sales.reduce((sum, sale) => sum + (sale.discount || 0), 0),
       totalTax: sales.reduce((sum, sale) => sum + (sale.tax || 0), 0),
+      totalExtraCharge: sales.reduce((sum, sale) => sum + (sale.extraCharge || 0), 0),
       completedSales: sales.filter((s) => s.status === "completed").length,
       refundedSales: sales.filter((s) => s.status === "refunded").length,
     };

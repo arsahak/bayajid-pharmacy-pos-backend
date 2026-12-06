@@ -79,6 +79,21 @@ const getSalesReport = async (req, res) => {
     const totalItems = sales.reduce((sum, s) => sum + s.items.reduce((itemSum, item) => itemSum + item.quantity, 0), 0);
     const averageOrderValue = sales.length > 0 ? totalSales / sales.length : 0;
 
+    // Extra cash kept from change: total, per day and per cashier
+    const totalExtraCharge = sales.reduce((sum, s) => sum + (s.extraCharge || 0), 0);
+    const extraByDay = {};
+    const extraByCashier = {};
+    sales.forEach((sale) => {
+      const extra = sale.extraCharge || 0;
+      if (extra <= 0) return;
+      const day = new Date(sale.createdAt).toISOString().split("T")[0];
+      extraByDay[day] = (extraByDay[day] || 0) + extra;
+      const cashierName = sale.cashierId?.name || "Unknown";
+      if (!extraByCashier[cashierName]) extraByCashier[cashierName] = { count: 0, total: 0 };
+      extraByCashier[cashierName].count++;
+      extraByCashier[cashierName].total += extra;
+    });
+
     // Group by time period
     const groupedData = groupSalesByPeriod(sales, groupBy);
 
@@ -124,6 +139,18 @@ const getSalesReport = async (req, res) => {
         totalOrders: sales.length,
         totalItems,
         averageOrderValue: parseFloat(averageOrderValue.toFixed(2)),
+        totalExtraCharge: parseFloat(totalExtraCharge.toFixed(2)),
+      },
+      extraCharge: {
+        total: parseFloat(totalExtraCharge.toFixed(2)),
+        byDay: Object.entries(extraByDay)
+          .map(([date, total]) => ({ date, total: parseFloat(total.toFixed(2)) }))
+          .sort((a, b) => new Date(a.date) - new Date(b.date)),
+        byCashier: Object.entries(extraByCashier).map(([name, d]) => ({
+          name,
+          count: d.count,
+          total: parseFloat(d.total.toFixed(2)),
+        })),
       },
       groupedData,
       paymentMethods,
@@ -204,6 +231,8 @@ const getFinancialReport = async (req, res) => {
     const grossRevenue = sales.reduce((sum, s) => sum + s.subtotal, 0);
     const totalDiscount = sales.reduce((sum, s) => sum + (s.discount || 0), 0);
     const totalTax = sales.reduce((sum, s) => sum + (s.tax || 0), 0);
+    // Extra cash kept from change: other income, kept apart from product revenue
+    const totalExtraCharge = sales.reduce((sum, s) => sum + (s.extraCharge || 0), 0);
 
     // Cost calculations (from product cost * quantity)
     let totalCost = 0;
@@ -217,7 +246,7 @@ const getFinancialReport = async (req, res) => {
     }
 
     const grossProfit = grossRevenue - totalCost;
-    const netProfit = totalRevenue - totalCost;
+    const netProfit = totalRevenue - totalCost + totalExtraCharge;
     const profitMargin = totalRevenue > 0 ? ((netProfit / totalRevenue) * 100).toFixed(2) : 0;
 
     // Payment method breakdown
@@ -236,9 +265,10 @@ const getFinancialReport = async (req, res) => {
     sales.forEach((sale) => {
       const date = new Date(sale.createdAt).toISOString().split("T")[0];
       if (!dailyRevenue[date]) {
-        dailyRevenue[date] = { revenue: 0, orders: 0, profit: 0 };
+        dailyRevenue[date] = { revenue: 0, orders: 0, profit: 0, extraCharge: 0 };
       }
       dailyRevenue[date].revenue += sale.total;
+      dailyRevenue[date].extraCharge += sale.extraCharge || 0;
       dailyRevenue[date].orders++;
     });
 
@@ -256,6 +286,7 @@ const getFinancialReport = async (req, res) => {
         profitMargin: parseFloat(profitMargin),
         totalDiscount: parseFloat(totalDiscount.toFixed(2)),
         totalTax: parseFloat(totalTax.toFixed(2)),
+        totalExtraCharge: parseFloat(totalExtraCharge.toFixed(2)),
         totalOrders: sales.length,
       },
       paymentBreakdown,
@@ -287,9 +318,11 @@ const getProfitLossReport = async (req, res) => {
     let cost = 0;
     let discount = 0;
     let tax = 0;
+    let extraCharge = 0;
 
     for (const sale of sales) {
       revenue += sale.total;
+      extraCharge += sale.extraCharge || 0;
       discount += sale.discount || 0;
       tax += sale.tax || 0;
 
@@ -301,14 +334,17 @@ const getProfitLossReport = async (req, res) => {
       }
     }
 
-    const grossProfit = revenue - cost - discount;
-    const netProfit = grossProfit;
+    // sale.total is already after discounts, so discount is not subtracted again
+    const grossProfit = revenue - cost;
+    // Extra cash kept from change counts as other income
+    const netProfit = grossProfit + extraCharge;
     const profitMargin = revenue > 0 ? ((netProfit / revenue) * 100).toFixed(2) : 0;
 
     res.json({
       income: {
         totalRevenue: parseFloat(revenue.toFixed(2)),
         totalTax: parseFloat(tax.toFixed(2)),
+        otherIncomeExtraCharge: parseFloat(extraCharge.toFixed(2)),
       },
       expenses: {
         costOfGoodsSold: parseFloat(cost.toFixed(2)),

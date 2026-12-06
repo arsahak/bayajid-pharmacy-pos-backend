@@ -102,9 +102,9 @@ const getDashboardOverview = async (req, res) => {
       todaySourcedItems,
     ] = await Promise.all([
       // Completed sales — only fetch fields needed for revenue/discount/tax sums
-      Sale.find({ ...currentQuery, status: { $nin: ["refunded", "due"] } }).select("total discount tax"),
-      Sale.find({ ...prevQuery,    status: { $nin: ["refunded", "due"] } }).select("total discount tax"),
-      Sale.find({ ...todayQuery,   status: { $nin: ["refunded", "due"] } }).select("total discount tax"),
+      Sale.find({ ...currentQuery, status: { $nin: ["refunded", "due"] } }).select("total discount tax extraCharge"),
+      Sale.find({ ...prevQuery,    status: { $nin: ["refunded", "due"] } }).select("total discount tax extraCharge"),
+      Sale.find({ ...todayQuery,   status: { $nin: ["refunded", "due"] } }).select("total discount tax extraCharge"),
       // Order counts — countDocuments is far cheaper than loading full documents
       Order.countDocuments(currentQuery),
       Order.countDocuments(todayQuery),
@@ -158,6 +158,19 @@ const getDashboardOverview = async (req, res) => {
     const currentSalesStats = calculateSalesStats(currentSales);
     const prevSalesStats = calculateSalesStats(prevSales);
     const todaySalesStats = calculateSalesStats(todaySales);
+
+    // ── Extra cash kept from change (all time, this store) ──────────────────
+    const allTimeExtraAgg = await Sale.aggregate([
+      {
+        $match: {
+          ...aggBase,
+          extraCharge: { $gt: 0 },
+          status: { $nin: ["refunded", "due"] },
+        },
+      },
+      { $group: { _id: null, total: { $sum: "$extraCharge" } } },
+    ]);
+    const allTimeExtraCharge = allTimeExtraAgg[0]?.total || 0;
 
     // ── Sales Returns ────────────────────────────────────────────────────────
     const totalSalesReturn = salesReturns.reduce((sum, s) => sum + (s.total || 0), 0);
@@ -261,6 +274,23 @@ const getDashboardOverview = async (req, res) => {
       todaysPurchase: todayTotalPurchase,
       todaysPurchaseReturn: todayTotalPurchaseReturn,
       todaysOrderCount: todayOrderCount,
+
+      // Extra cash kept from change (not on invoices; other income)
+      todaysExtraCharge: todaySalesStats.totalExtraCharge,
+      extraCharge: {
+        today: todaySalesStats.totalExtraCharge,
+        current: currentSalesStats.totalExtraCharge,
+        previous: prevSalesStats.totalExtraCharge,
+        allTime: allTimeExtraCharge,
+        change: calculatePercentageChange(
+          currentSalesStats.totalExtraCharge,
+          prevSalesStats.totalExtraCharge
+        ),
+        trend: getTrend(
+          currentSalesStats.totalExtraCharge,
+          prevSalesStats.totalExtraCharge
+        ),
+      },
 
       // Main KPIs with comparison
       totalSales: {
@@ -551,6 +581,7 @@ function calculateSalesStats(sales) {
     totalRevenue: sales.reduce((sum, sale) => sum + sale.total, 0),
     totalDiscount: sales.reduce((sum, sale) => sum + (sale.discount || 0), 0),
     totalTax: sales.reduce((sum, sale) => sum + (sale.tax || 0), 0),
+    totalExtraCharge: sales.reduce((sum, sale) => sum + (sale.extraCharge || 0), 0),
     count: sales.length,
   };
 }
