@@ -37,17 +37,20 @@ function walk(value, p, found) {
   }
 }
 
-/** Same ImgBB URL -> same key, so re-runs don't duplicate objects */
 function toId(id) {
   return /^[a-f0-9]{24}$/.test(id) ? new mongoose.Types.ObjectId(id) : id;
 }
 
-function keyFor(url) {
+const FOLDERS = { products: "products", categories: "categories", users: "users", customers: "prescriptions" };
+
+/** Same ImgBB URL -> same key: "<prefix>/<folder>/<yyyy>/<mm>/<md5 of url>.webp" */
+function keyFor(url, collection) {
+  const folder = FOLDERS[collection] || collection.toLowerCase().replace(/[^a-z0-9-]/g, "-");
   const id = crypto.createHash("md5").update(url).digest("hex");
-  return `migrated/2026/12/${id}.webp`;
+  return `${storage.keyBase(folder, id)}.webp`;
 }
 
-async function copyOne(url) {
+async function copyOne(url, collection) {
   const response = await fetch(url, { signal: AbortSignal.timeout(30000) });
   if (!response.ok) throw new Error(`ImgBB ${response.status}`);
   const input = Buffer.from(await response.arrayBuffer());
@@ -56,7 +59,7 @@ async function copyOne(url) {
     .resize({ width: 2000, withoutEnlargement: true })
     .webp({ quality: 80, effort: 4 })
     .toBuffer();
-  const key = keyFor(url);
+  const key = keyFor(url, collection);
   await storage.putObject(key, output, "image/webp");
   return { url: storage.mediaUrl(key), before: input.length, after: output.length };
 }
@@ -91,6 +94,8 @@ async function main() {
     }
   }
   const unique = [...new Set(refs.map((r) => r.url))];
+  const collectionOf = new Map();
+  for (const r of refs) if (!collectionOf.has(r.url)) collectionOf.set(r.url, r.collection);
   console.log(`Found ${refs.length} ImgBB references, ${unique.length} unique images`);
   if (dryRun) return;
 
@@ -105,7 +110,7 @@ async function main() {
     while (next < todo.length) {
       const url = todo[next++];
       try {
-        const r = await copyOne(url);
+        const r = await copyOne(url, collectionOf.get(url));
         mapping.set(url, r.url);
         bytesBefore += r.before;
         bytesAfter += r.after;

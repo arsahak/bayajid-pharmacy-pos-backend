@@ -82,7 +82,8 @@ const uploadImages = async (files) => {
     try {
       const uploadResult = await uploadToImageBB(
         mainImageFile.buffer,
-        mainImageFile.originalname
+        mainImageFile.originalname,
+        "products"
       );
       mainImageData = {
         url: uploadResult.url,
@@ -106,7 +107,7 @@ const uploadImages = async (files) => {
     console.log(`📸 Uploading ${files.featureImages.length} feature images to ImageBB...`);
     for (const file of files.featureImages) {
       try {
-        const uploadResult = await uploadToImageBB(file.buffer, file.originalname);
+        const uploadResult = await uploadToImageBB(file.buffer, file.originalname, "products");
         featureImagesData.push({
           url: uploadResult.url,
           thumbUrl: uploadResult.thumbUrl,
@@ -640,7 +641,8 @@ const updateProduct = async (req, res) => {
           console.log("📸 Uploading new main image to ImageBB...");
           const uploadResult = await uploadToImageBB(
             req.files.mainImage[0].buffer,
-            req.files.mainImage[0].originalname
+            req.files.mainImage[0].originalname,
+            "products"
           );
           mainImageData = {
             url: uploadResult.url,
@@ -664,7 +666,7 @@ const updateProduct = async (req, res) => {
               if (featureImagesData.length >= 5) break; // Max 5 feature images
 
               try {
-                const uploadResult = await uploadToImageBB(file.buffer, file.originalname);
+                const uploadResult = await uploadToImageBB(file.buffer, file.originalname, "products");
                 featureImagesData.push({
                   url: uploadResult.url,
                   thumbUrl: uploadResult.thumbUrl,
@@ -681,7 +683,7 @@ const updateProduct = async (req, res) => {
             featureImagesData = [];
             for (const file of req.files.featureImages) {
               try {
-                const uploadResult = await uploadToImageBB(file.buffer, file.originalname);
+                const uploadResult = await uploadToImageBB(file.buffer, file.originalname, "products");
                 featureImagesData.push({
                   url: uploadResult.url,
                   thumbUrl: uploadResult.thumbUrl,

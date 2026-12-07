@@ -34,7 +34,7 @@ const uploadCategoryImage = async (file) => {
 
   console.log("📸 Uploading category image to ImageBB...");
   try {
-    const uploadResult = await uploadToImageBB(file.buffer, file.originalname);
+    const uploadResult = await uploadToImageBB(file.buffer, file.originalname, "categories");
     const imageData = {
       url: uploadResult.url,
       thumbUrl: uploadResult.thumbUrl,

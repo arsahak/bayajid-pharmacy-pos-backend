@@ -54,7 +54,7 @@ const uploadPrescriptions = async (req, res) => {
 
     const uploaded = await Promise.all(
       files.map(async (file) => {
-        const result = await uploadToImageBB(file.buffer, file.originalname);
+        const result = await uploadToImageBB(file.buffer, file.originalname, "prescriptions");
         return {
           url: result.url,
           thumbUrl: result.thumbUrl,

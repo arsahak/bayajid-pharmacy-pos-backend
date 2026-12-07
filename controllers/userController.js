@@ -9,7 +9,7 @@ const uploadProfileImage = async (file) => {
   if (!file) return null;
 
   try {
-    const uploadResult = await uploadToImageBB(file.buffer, file.originalname);
+    const uploadResult = await uploadToImageBB(file.buffer, file.originalname, "users");
     console.log("✅ Image uploaded to ImageBB:", uploadResult.url);
     return uploadResult.url;
   } catch (uploadError) {

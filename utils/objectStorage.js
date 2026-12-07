@@ -33,11 +33,19 @@ const PUBLIC_BASE = (process.env.IMAGE_PROXY_BASE || "").replace(/\/+$/, "");
 const CACHE_DIR =
   process.env.MEDIA_CACHE_DIR || path.join(__dirname, "..", ".media-cache");
 
+// Everything this project stores lives under "<S3_PREFIX>/" in the bucket, so
+// other projects can share the same bucket without mixing files.
+const PREFIX = (process.env.S3_PREFIX || "bayajid-pharmacy-pos").replace(/^\/+|\/+$/g, "");
+if (!/^[a-z0-9-]+$/.test(PREFIX)) throw new Error(`Invalid S3_PREFIX "${PREFIX}" (use a-z, 0-9, -)`);
+
 const MAX_WIDTH = 2000;
 const THUMB_WIDTH = 320;
 const WEBP_QUALITY = 80;
-// Keys we create: "<folder>/<yyyy>/<mm>/<32 hex>[_thumb].webp" (or another image extension)
-const KEY_RE = /^[a-z0-9-]+\/\d{4}\/\d{2}\/[a-f0-9]{32}(_thumb)?\.(webp|jpg|jpeg|png|gif)$/;
+// Keys we create: "<prefix>/<folder>/<yyyy>/<mm>/<32 hex>[_thumb].webp" (or another image
+// extension). Only keys of this project are ever served.
+const KEY_RE = new RegExp(
+  `^${PREFIX}\\/[a-z0-9-]+\\/\\d{4}\\/\\d{2}\\/[a-f0-9]{32}(_thumb)?\\.(webp|jpg|jpeg|png|gif)$`
+);
 const CONTENT_TYPES = {
   webp: "image/webp",
   jpg: "image/jpeg",
@@ -59,17 +67,18 @@ const client = enabled
 
 if (enabled) {
   fs.mkdirSync(CACHE_DIR, { recursive: true });
-  console.log(`🗄️  Object storage enabled: ${ENDPOINT}/${BUCKET} (served at ${PUBLIC_BASE}/media)`);
+  console.log(`🗄️  Object storage enabled: ${ENDPOINT}/${BUCKET}/${PREFIX} (served at ${PUBLIC_BASE}/media)`);
 }
 
 const MEDIA_PREFIX = `${PUBLIC_BASE}/media/`;
 
-function newKey(folder, ext, suffix = "") {
+/** "<prefix>/<folder>/<yyyy>/<mm>/<id>" (no extension). id defaults to a random one. */
+function keyBase(folder, id = crypto.randomBytes(16).toString("hex")) {
+  if (!/^[a-z0-9-]+$/.test(folder)) throw new Error(`Invalid storage folder "${folder}"`);
   const now = new Date();
   const yyyy = now.getUTCFullYear();
   const mm = String(now.getUTCMonth() + 1).padStart(2, "0");
-  const id = crypto.randomBytes(16).toString("hex");
-  return { base: `${folder}/${yyyy}/${mm}/${id}`, ext, suffix };
+  return `${PREFIX}/${folder}/${yyyy}/${mm}/${id}`;
 }
 
 function mediaUrl(key) {
@@ -134,7 +143,7 @@ async function uploadImage(buffer, fileName = "image", folder = "images") {
     thumb = buffer;
   }
 
-  const { base } = newKey(folder, ext);
+  const base = keyBase(folder);
   const fullKey = `${base}.${ext}`;
   const thumbKey = `${base}_thumb.${ext}`;
   await Promise.all([
@@ -201,4 +210,4 @@ async function serveMedia(req, res) {
   }
 }
 
-module.exports = { enabled, uploadImage, serveMedia, isMediaUrl, putObject, mediaUrl };
+module.exports = { enabled, PREFIX, uploadImage, serveMedia, isMediaUrl, putObject, mediaUrl, keyBase };

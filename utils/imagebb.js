@@ -20,13 +20,13 @@ const objectStorage = require("./objectStorage");
  * @param {String} fileName - Original filename
  * @returns {Promise<Object>} Image URLs and metadata
  */
-const uploadToImageBB = async (imageData, fileName = "image") => {
+const uploadToImageBB = async (imageData, fileName = "image", folder = "images") => {
   // When Contabo Object Storage is configured, images go there instead of ImgBB
   if (objectStorage.enabled) {
     const buffer = Buffer.isBuffer(imageData)
       ? imageData
       : Buffer.from(String(imageData || "").replace(/^data:image\/\w+;base64,/, ""), "base64");
-    return objectStorage.uploadImage(buffer, fileName);
+    return objectStorage.uploadImage(buffer, fileName, folder);
   }
 
   try {
