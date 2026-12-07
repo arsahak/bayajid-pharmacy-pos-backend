@@ -15,17 +15,19 @@ jobs:
     timeout-minutes: 20
     env:
       DEPLOY_KEY: ${{ secrets.VPS_DEPLOY_KEY }}
+      VPS_HOST: ${{ secrets.VPS_HOST }}
+      VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
     steps:
-      - name: Skip if VPS_DEPLOY_KEY secret is not set
-        if: env.DEPLOY_KEY == ''
-        run: echo "::warning::VPS_DEPLOY_KEY secret not set - skipping deploy"
+      - name: Skip if VPS secrets are not set
+        if: env.DEPLOY_KEY == '' || env.VPS_HOST == '' || env.VPS_KNOWN_HOSTS == ''
+        run: echo "::warning::VPS_DEPLOY_KEY / VPS_HOST / VPS_KNOWN_HOSTS secret not set - skipping deploy"
 
-      - name: Deploy backend to 13.140.175.107
-        if: env.DEPLOY_KEY != ''
+      - name: Deploy backend to VPS
+        if: env.DEPLOY_KEY != '' && env.VPS_HOST != '' && env.VPS_KNOWN_HOSTS != ''
         run: |
           mkdir -p ~/.ssh
           printf '%s\n' "$DEPLOY_KEY" > ~/.ssh/deploy_key
           chmod 600 ~/.ssh/deploy_key
-          echo "13.140.175.107 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHQGrWMfdoe2x0POicErwG4JEj4wXsjBKg9m3OSBSIbK" > ~/.ssh/known_hosts
+          printf '%s\n' "$VPS_KNOWN_HOSTS" > ~/.ssh/known_hosts
           # Server-side key only allows "deploy <app>" (see /var/www/bayajid-pharmacy-pos/ci-deploy.sh)
-          ssh -i ~/.ssh/deploy_key -o IdentitiesOnly=yes -o ServerAliveInterval=30 deploy@13.140.175.107 "deploy backend"
+          ssh -i ~/.ssh/deploy_key -o IdentitiesOnly=yes -o ServerAliveInterval=30 "deploy@$VPS_HOST" "deploy backend"

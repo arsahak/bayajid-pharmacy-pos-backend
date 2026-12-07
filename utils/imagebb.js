@@ -12,6 +12,7 @@
 
 const axios = require("axios");
 const FormData = require("form-data");
+const objectStorage = require("./objectStorage");
 
 /**
  * Upload image to ImageBB
@@ -20,6 +21,14 @@ const FormData = require("form-data");
  * @returns {Promise<Object>} Image URLs and metadata
  */
 const uploadToImageBB = async (imageData, fileName = "image") => {
+  // When Contabo Object Storage is configured, images go there instead of ImgBB
+  if (objectStorage.enabled) {
+    const buffer = Buffer.isBuffer(imageData)
+      ? imageData
+      : Buffer.from(String(imageData || "").replace(/^data:image\/\w+;base64,/, ""), "base64");
+    return objectStorage.uploadImage(buffer, fileName);
+  }
+
   try {
     const apiKey = process.env.IMAGEBB_API_KEY;
 

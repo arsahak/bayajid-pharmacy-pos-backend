@@ -14,3 +14,7 @@ Thumbs.db
 
 # WebP image cache (generated)
 .image-cache/
+
+# Image migration backups and object storage cache
+scripts/backups/
+.media-cache/

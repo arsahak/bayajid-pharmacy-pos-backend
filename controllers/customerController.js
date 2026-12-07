@@ -1,5 +1,6 @@
 const Customer = require("../model/Customer");
 const { uploadToImageBB } = require("../utils/imagebb");
+const { isMediaUrl } = require("../utils/objectStorage");
 
 const IBB_URL_RE = /^https:\/\/i\.ibb\.co\/[A-Za-z0-9]{3,32}\/[^/?#\\]+$/;
 const PROXY_BASE = (process.env.IMAGE_PROXY_BASE || "").replace(/\/+$/, "");
@@ -12,6 +13,7 @@ const PROXY_BASE = (process.env.IMAGE_PROXY_BASE || "").replace(/\/+$/, "");
 function toOriginalIbbUrl(url) {
   if (typeof url !== "string") return null;
   if (IBB_URL_RE.test(url)) return url;
+  if (isMediaUrl(url)) return url; // stored on our object storage
   if (PROXY_BASE && url.startsWith(`${PROXY_BASE}/img/ibb/`)) {
     const [id, file] = url.slice(`${PROXY_BASE}/img/ibb/`.length).split("/");
     const original = `https://i.ibb.co/${id}/${(file || "").replace(/\.webp$/, "")}`;

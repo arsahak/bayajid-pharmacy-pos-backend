@@ -65,6 +65,9 @@ const dashboardRoutes = require("./route/dashboard");
 const barcodeRoutes = require("./route/barcode");
 
 const app = express();
+// Behind Nginx on the VPS: use the client's real IP (X-Forwarded-For) for
+// rate limiting instead of treating every request as 127.0.0.1.
+app.set("trust proxy", 1);
 const server = http.createServer(app);
 
 // Initialize Socket.IO
@@ -141,6 +144,9 @@ app.use("/uploads", express.static("uploads"));
 const webpImage = require("./utils/webpImage");
 if (webpImage.enabled) app.set("json replacer", webpImage.jsonReplacer);
 app.get("/img/ibb/:id/:file", webpImage.serveIbbImage);
+
+// Images stored on Contabo Object Storage (private bucket), served from here
+app.get("/media/*", require("./utils/objectStorage").serveMedia);
 
 // Rate limiting - Increased for POS system that makes multiple API calls
 const limiter = rateLimit({
