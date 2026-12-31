@@ -9,6 +9,7 @@ const { generateCustomerToken } = require("../midleware/customerAuth");
 const { sendSms } = require("../utils/sms");
 const { changeStock } = require("../utils/stock");
 const { escapeRegex } = require("../utils/search");
+const notifications = require("../utils/notifications");
 
 // Confirms a phone number was OTP-verified via /api/otp/verify within the last 10 minutes
 const isPhoneVerified = (verificationToken, phone) => {
@@ -145,6 +146,8 @@ const createWebOrder = async (req, res) => {
       subtotal,
       total: subtotal,
     });
+
+    notifications.orderPlaced(order);
 
     const accessToken = generateCustomerToken(customer._id);
 
@@ -434,6 +437,8 @@ const confirmWebOrder = async (req, res) => {
 
     await session.commitTransaction();
 
+    notifications.orderHandled(order._id);
+
     console.log(`✅ Web order confirmed: ${order.orderNo} -> sale ${sale.saleNo}, stock deducted`);
     res.json({ order, sale });
   } catch (error) {
@@ -498,6 +503,8 @@ const cancelWebOrder = async (req, res) => {
     await order.save({ session });
 
     await session.commitTransaction();
+
+    notifications.orderHandled(order._id);
 
     console.log(`✅ Web order cancelled: ${order.orderNo}${returnStock ? " (stock restored)" : ""}`);
     res.json({ order });

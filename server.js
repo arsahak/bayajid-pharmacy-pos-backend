@@ -217,6 +217,8 @@ app.use("/api/brands", brandRoutes);
 app.use("/api/inventory", inventoryRoutes);
 app.use("/api/sales", salesRoutes);
 app.use("/api/notes", require("./route/notes"));
+app.use("/api/search", require("./route/search"));
+app.use("/api/notifications", require("./route/notifications"));
 app.use("/api/orders", orderRoutes);
 app.use("/api/web-orders", webOrderRoutes);
 app.use("/api/otp", otpRoutes);
@@ -247,6 +249,8 @@ app.set("io", io);
 
 // POS: push "products:changed" to connected screens, and preload the catalogue
 require("./utils/productEvents").setIo(io);
+// Dashboard bell: new website orders and products running low
+require("./utils/notifications").start(io);
 if (!process.env.VERCEL) require("./utils/posCatalog").warmUp();
 
 // Error handling middleware

@@ -8,7 +8,8 @@ const { escapeRegex } = require("../utils/search");
  */
 const checkPermission = (user, permission, action = "perform this action") => {
   if (user.role === "super_admin") return null;
-  if (!user.permissions || !user.permissions[permission]) {
+  // Several permissions: one of them is enough
+  if (![].concat(permission).some((key) => user.permissions?.[key])) {
     return { status: 403, message: `You do not have permission to ${action}` };
   }
   return null;
@@ -285,7 +286,7 @@ const getCategoryProducts = async (req, res) => {
  */
 const createCategory = async (req, res) => {
   try {
-    const permissionError = checkPermission(req.user, "canAddProducts", "create categories");
+    const permissionError = checkPermission(req.user, ["canAddProducts", "canManageCategories"], "create categories");
     if (permissionError) {
       return res.status(permissionError.status).json({ message: permissionError.message });
     }
@@ -335,7 +336,7 @@ const createCategory = async (req, res) => {
  */
 const updateCategory = async (req, res) => {
   try {
-    const permissionError = checkPermission(req.user, "canEditProducts", "edit categories");
+    const permissionError = checkPermission(req.user, ["canEditProducts", "canManageCategories"], "edit categories");
     if (permissionError) {
       return res.status(permissionError.status).json({ message: permissionError.message });
     }
@@ -394,7 +395,7 @@ const updateCategory = async (req, res) => {
  */
 const deleteCategory = async (req, res) => {
   try {
-    const permissionError = checkPermission(req.user, "canDeleteProducts", "delete categories");
+    const permissionError = checkPermission(req.user, ["canDeleteProducts", "canManageCategories"], "delete categories");
     if (permissionError) {
       return res.status(permissionError.status).json({ message: permissionError.message });
     }

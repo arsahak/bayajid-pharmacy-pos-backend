@@ -6,7 +6,8 @@ const { escapeRegex } = require("../utils/search");
  */
 const checkPermission = (user, permission, action = "perform this action") => {
   if (user.role === "super_admin") return null;
-  if (!user.permissions || !user.permissions[permission]) {
+  // Several permissions: one of them is enough
+  if (![].concat(permission).some((key) => user.permissions?.[key])) {
     return { status: 403, message: `You do not have permission to ${action}` };
   }
   return null;
@@ -134,7 +135,7 @@ exports.createBrand = async (req, res) => {
     // Check permission
     const permissionError = checkPermission(
       req.user,
-      "canAddProducts",
+      ["canAddProducts", "canManageCategories"],
       "create brands"
     );
     if (permissionError) {
@@ -202,7 +203,7 @@ exports.updateBrand = async (req, res) => {
     // Check permission
     const permissionError = checkPermission(
       req.user,
-      "canEditProducts",
+      ["canEditProducts", "canManageCategories"],
       "update brands"
     );
     if (permissionError) {
@@ -272,7 +273,7 @@ exports.deleteBrand = async (req, res) => {
     // Check permission
     const permissionError = checkPermission(
       req.user,
-      "canDeleteProducts",
+      ["canDeleteProducts", "canManageCategories"],
       "delete brands"
     );
     if (permissionError) {

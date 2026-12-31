@@ -133,6 +133,8 @@ const userSchema = new mongoose.Schema({
   },
   lockUntil: Date,
   passwordChangedAt: Date,
+  // Sessions started before this moment are refused
+  sessionsEndedAt: Date,
   passwordResetToken: String,
   passwordResetExpires: Date,
   createdBy: {

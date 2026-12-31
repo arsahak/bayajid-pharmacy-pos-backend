@@ -1,4 +1,5 @@
 const User = require("../model/User");
+const RefreshToken = require("../model/RefreshToken");
 const userCache = require("../utils/userCache");
 const { uploadToImageBB } = require("../utils/imagebb");
 const { escapeRegex } = require("../utils/search");
@@ -19,22 +20,28 @@ const uploadProfileImage = async (file) => {
   }
 };
 
-/**
- * Parse permissions from string or return object
- */
-const parsePermissions = (permissions) => {
-  if (!permissions) return {};
-  if (typeof permissions === "object") return permissions;
-  try {
-    return JSON.parse(permissions);
-  } catch (e) {
-    throw { status: 400, message: "Invalid permissions format" };
-  }
-};
-
 const PERMISSION_KEYS = Object.keys(User.schema.paths)
   .filter((path) => path.startsWith("permissions."))
   .map((path) => path.slice("permissions.".length));
+
+/**
+ * Permissions of the request (object or JSON text) as real true/false values.
+ * Only `true` counts: Mongoose would also turn "true", "yes" or 1 into true, after
+ * checkUserChange() let them pass.
+ */
+const parsePermissions = (permissions) => {
+  let given = permissions || {};
+  if (typeof given === "string") {
+    try {
+      given = JSON.parse(given) || {};
+    } catch (e) {
+      throw { status: 400, message: "Invalid permissions format" };
+    }
+  }
+  return Object.fromEntries(
+    PERMISSION_KEYS.filter((key) => given[key] !== undefined).map((key) => [key, given[key] === true])
+  );
+};
 
 const ROLE_RANK = { cashier: 1, manager: 2, admin: 3, super_admin: 4 };
 
@@ -66,6 +73,16 @@ const checkUserChange = (actor, { target, role, permissions }) => {
     return `You cannot give permissions you do not have: ${notAllowed.join(", ")}`;
   }
   return null;
+};
+
+/** Close every session the user has open on any device; the caller saves the user */
+const endSessions = async (user) => {
+  await user.validate(); // nothing is closed when the new details are refused
+  user.sessionsEndedAt = new Date();
+  await RefreshToken.updateMany(
+    { userId: user._id, isRevoked: false },
+    { isRevoked: true, revokedAt: new Date() }
+  );
 };
 
 /**
@@ -222,13 +239,31 @@ const createUser = async (req, res) => {
       phone: req.body.phone,
       address: req.body.address,
       role: req.body.role,
-      permissions: permissions || {},
+      permissions,
       profileImage: profileImageUrl,
       createdBy: req.userId,
     };
 
-    const user = new User(userData);
+    // Someone who was deleted before is added again: open the old account with the
+    // new details, so their earlier sales stay with them
+    let user = new User(userData);
+    const removed = user.email && (await User.findOne({ email: user.email, isActive: false }));
+    if (removed && !checkUserChange(req.user, { target: removed })) {
+      const { name, phone, address, role, permissions: rights } = user.toObject();
+      removed.set({ name, phone, address, role, permissions: rights });
+      removed.set({
+        password: req.body.password,
+        profileImage: profileImageUrl,
+        createdBy: req.userId,
+        isActive: true,
+        loginAttempts: 0,
+        lockUntil: undefined,
+      });
+      await endSessions(removed);
+      user = removed;
+    }
     await user.save();
+    userCache.clear();
 
     const newUser = await User.findById(user._id)
       .select("-password")
@@ -273,6 +308,11 @@ const updateUser = async (req, res) => {
       return res.status(403).json({ message: notAllowed });
     }
 
+    // A super admin could otherwise lock everybody out of the settings and users
+    if (req.body.role && req.body.role !== user.role && user._id.equals(req.userId)) {
+      return res.status(400).json({ message: "You cannot change your own role" });
+    }
+
     for (const field of ["name", "email", "phone", "address", "role"]) {
       if (req.body[field] !== undefined) user[field] = req.body[field];
     }
@@ -292,6 +332,7 @@ const updateUser = async (req, res) => {
       user.passwordChangedAt = new Date();
       user.loginAttempts = 0;
       user.lockUntil = undefined;
+      await endSessions(user);
     }
 
     // Upload new profile image to ImageBB if provided
@@ -332,6 +373,10 @@ const deleteUser = async (req, res) => {
     const target = await User.findById(req.params.id);
     if (!target) {
       return res.status(404).json({ message: "User not found" });
+    }
+
+    if (target._id.equals(req.userId)) {
+      return res.status(400).json({ message: "You cannot delete your own account" });
     }
 
     const notAllowed = checkUserChange(req.user, { target });

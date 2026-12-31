@@ -37,6 +37,10 @@ productEvents.onChange(() => {
   state.dirty = true;
 });
 
+// Told which saved products have another stock than before (or are gone)
+const stockListeners = new Set();
+const onStockChange = (fn) => stockListeners.add(fn);
+
 async function fullLoad() {
   const startedAt = new Date();
   const docs = await Product.find({ isActive: true }).select(POS_FIELDS).lean();
@@ -53,8 +57,13 @@ async function deltaLoad() {
   })
     .select(POS_FIELDS)
     .lean();
+  const stockChanges = [];
   for (const d of docs) {
     const id = String(d._id);
+    const before = state.items.get(id);
+    if (before && (!d.isActive || (before.stock || 0) !== (d.stock || 0))) {
+      stockChanges.push({ before, after: d.isActive ? d : null });
+    }
     if (d.isActive) {
       state.items.set(id, d);
       state.removed.delete(id);
@@ -64,6 +73,7 @@ async function deltaLoad() {
     }
   }
   state.syncedAt = startedAt;
+  if (stockChanges.length) for (const fn of stockListeners) fn(stockChanges);
 }
 
 async function refresh() {
@@ -122,9 +132,15 @@ async function getCatalog(since) {
   return { full: false, changed, removed, serverTime };
 }
 
+/** Look for changes now, without waiting for the next request */
+const recheck = () => {
+  state.dirty = true;
+  return refresh();
+};
+
 /** Load the catalogue in the background at startup so the first POS visit is fast. */
 function warmUp() {
   refresh().catch((e) => console.error("POS catalogue warm-up failed:", e.message));
 }
 
-module.exports = { getCatalog, warmUp, POS_FIELDS };
+module.exports = { getCatalog, warmUp, recheck, onStockChange, POS_FIELDS };

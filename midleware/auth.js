@@ -3,6 +3,11 @@ const User = require('../model/User');
 const Role = require('../model/Role');
 const userCache = require('../utils/userCache');
 
+// The dashboard signs the user out when it sees this code, so it is only sent when
+// the session really is over, never for a database or network problem
+const sessionEnded = (res, message) =>
+  res.status(401).json({ message, code: 'SESSION_ENDED' });
+
 const auth = async (req, res, next) => {
   try {
     const token = req.header('Authorization')?.replace('Bearer ', '') || 
@@ -12,8 +17,13 @@ const auth = async (req, res, next) => {
       return res.status(401).json({ message: 'Authentication required' });
     }
 
-    const decoded = jwt.verify(token, process.env.JWT_SECRET);
-    
+    let decoded;
+    try {
+      decoded = jwt.verify(token, process.env.JWT_SECRET);
+    } catch {
+      return sessionEnded(res, 'Invalid token');
+    }
+
     let user = userCache.get(decoded.userId);
     if (!user) {
       user = await User.findById(decoded.userId)
@@ -23,14 +33,20 @@ const auth = async (req, res, next) => {
     }
     
     if (!user || !user.isActive) {
-      return res.status(401).json({ message: 'User not found or inactive' });
+      return sessionEnded(res, 'User not found or inactive');
+    }
+
+    // Signed in before the password was reset (iat has whole seconds)
+    if (user.sessionsEndedAt && decoded.iat <= Math.floor(user.sessionsEndedAt / 1000)) {
+      return sessionEnded(res, 'Please sign in again');
     }
 
     req.user = user;
     req.userId = user._id;
     next();
   } catch (error) {
-    res.status(401).json({ message: 'Invalid token' });
+    console.error('Auth check failed:', error.message);
+    res.status(503).json({ message: 'Could not check your account, please try again' });
   }
 };
 

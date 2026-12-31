@@ -2,7 +2,7 @@ const Note = require("../model/Note");
 const Sale = require("../model/Sale");
 const { settleDue } = require("../utils/due");
 
-const PAID_LIMIT = 200; // newest paid entries shown
+const PAID_LIMIT = 2000; // newest paid entries sent; the page shows them 10 at a time
 
 const fail = (res, error) => {
   const invalid = error.name === "ValidationError" || error.name === "CastError";
