@@ -2,6 +2,7 @@ const Sale = require("../model/Sale");
 const Customer = require("../model/Customer");
 const Product = require("../model/Product");
 const Inventory = require("../model/Inventory");
+const { notDeleted } = require("../utils/stock");
 
 // Money given back is not income: refunded sales stay out of every sales figure,
 // as on the dashboard. Due sales are included (the dashboard lists them apart).
@@ -513,7 +514,7 @@ const getInventoryReport = async (req, res) => {
   try {
     const { storeId, lowStock } = req.query;
 
-    const query = {};
+    const query = await notDeleted();
     if (storeId) query.storeId = storeId;
 
     const inventory = await Inventory.find(query)

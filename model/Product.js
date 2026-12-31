@@ -1,5 +1,10 @@
 const mongoose = require('mongoose');
 
+// No product comes near this. A larger number is a barcode scanned into the
+// quantity box (barcodes have 8 to 14 digits).
+const MAX_STOCK = 100000;
+const STOCK_TOO_HIGH = `Quantity cannot be more than ${MAX_STOCK}. Was a barcode scanned into the quantity box?`;
+
 const variantSchema = new mongoose.Schema({
   name: String, // e.g., "Size: Large", "Color: Red"
   price: {
@@ -114,7 +119,8 @@ const productSchema = new mongoose.Schema({
     type: Number,
     required: true,
     default: 0,
-    min: 0
+    min: 0,
+    max: [MAX_STOCK, STOCK_TOO_HIGH]
   },
   minStock: {
     type: Number,
@@ -411,5 +417,8 @@ productSchema.post(
   ['findOneAndUpdate', 'updateOne', 'updateMany', 'findOneAndDelete', 'deleteOne', 'deleteMany'],
   notifyProductChange
 );
+
+productSchema.statics.MAX_STOCK = MAX_STOCK;
+productSchema.statics.STOCK_TOO_HIGH = STOCK_TOO_HIGH;
 
 module.exports = mongoose.model('Product', productSchema);

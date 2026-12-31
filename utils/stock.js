@@ -8,6 +8,7 @@
  * the two cannot drift apart.
  */
 const Inventory = require("../model/Inventory");
+const Product = require("../model/Product");
 
 /**
  * Bring the inventory row in line after Product.stock changed by `change`.
@@ -46,6 +47,10 @@ const syncInventory = async (product, { storeId, change = 0, allowShort = false,
  */
 const changeStock = async (product, { storeId, change, allowShort = false, session = null }) => {
   const available = product.stock || 0;
+  // Also for stock going out: a scanned barcode there would empty the stock
+  if (Math.abs(change) > Product.MAX_STOCK || (change > 0 && available + change > Product.MAX_STOCK)) {
+    throw Object.assign(new Error(Product.STOCK_TOO_HIGH), { status: 400 });
+  }
   if (available + change < 0 && !allowShort) {
     throw Object.assign(
       new Error(`Insufficient stock for ${product.name}. Available: ${available}, Required: ${-change}`),
@@ -58,4 +63,12 @@ const changeStock = async (product, { storeId, change, allowShort = false, sessi
   return syncInventory(product, { storeId, change, allowShort, session });
 };
 
-module.exports = { changeStock, syncInventory };
+/**
+ * Filter for inventory lists and totals: leaves out deleted products, whose
+ * inventory rows stay in the database.
+ */
+const notDeleted = async () => ({
+  productId: { $nin: await Product.distinct("_id", { isActive: false }) },
+});
+
+module.exports = { changeStock, syncInventory, notDeleted };

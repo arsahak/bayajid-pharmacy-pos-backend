@@ -1,6 +1,7 @@
+const mongoose = require("mongoose");
 const Inventory = require("../model/Inventory");
 const Product = require("../model/Product");
-const { changeStock } = require("../utils/stock");
+const { changeStock, notDeleted } = require("../utils/stock");
 
 /**
  * Get all inventory for a store with filters
@@ -9,7 +10,7 @@ const getAllInventory = async (req, res) => {
   try {
     const { storeId, lowStock, search, page = 1, limit = 50 } = req.query;
 
-    const query = {};
+    const query = await notDeleted();
     if (storeId) query.storeId = storeId;
 
     // Low stock filter
@@ -57,7 +58,7 @@ const getAllInventory = async (req, res) => {
  */
 const getInventoryByStore = async (req, res) => {
   try {
-    const inventories = await Inventory.find({ storeId: req.params.storeId })
+    const inventories = await Inventory.find({ ...(await notDeleted()), storeId: req.params.storeId })
       .populate("productId", "name sku barcode category price")
       .populate("storeId", "name")
       .sort({ "productId.name": 1 });
@@ -76,6 +77,7 @@ const getLowStockItems = async (req, res) => {
     const { storeId } = req.query;
 
     const query = {
+      ...(await notDeleted()),
       $expr: { $lte: ["$quantity", "$minStock"] },
     };
     if (storeId) query.storeId = storeId;
@@ -98,36 +100,29 @@ const getInventoryStats = async (req, res) => {
   try {
     const { storeId } = req.query;
 
-    const matchStage = {};
-    if (storeId) matchStage.storeId = storeId;
+    const matchStage = await notDeleted();
+    // aggregate() does not turn the text id into an ObjectId by itself
+    if (storeId) matchStage.storeId = new mongoose.Types.ObjectId(storeId);
 
     const pipeline = [
       { $match: matchStage },
       {
-        $facet: {
-          stats: [
-            {
-              $group: {
-                _id: null,
-                totalItems: { $sum: 1 },
-                totalQuantity: { $sum: "$quantity" },
-                lowStockItems: {
-                  $sum: {
-                    $cond: [{ $lte: ["$quantity", "$minStock"] }, 1, 0],
-                  },
-                },
-                outOfStockItems: {
-                  $sum: {
-                    $cond: [{ $eq: ["$quantity", 0] }, 1, 0],
-                  },
-                },
-              },
+        $group: {
+          _id: null,
+          totalItems: { $sum: 1 },
+          totalQuantity: { $sum: "$quantity" },
+          lowStockItems: {
+            $sum: {
+              $cond: [{ $lte: ["$quantity", "$minStock"] }, 1, 0],
             },
-          ],
+          },
+          outOfStockItems: {
+            $sum: {
+              $cond: [{ $eq: ["$quantity", 0] }, 1, 0],
+            },
+          },
         },
       },
-      { $unwind: { path: "$stats", preserveNullAndEmptyArrays: true } },
-      { $replaceRoot: { newRoot: "$stats" } },
     ];
 
     const result = await Inventory.aggregate(pipeline);
@@ -229,7 +224,7 @@ const adjustInventory = async (req, res) => {
       expiryDate: newExpiryDate,
     });
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    res.status(error.status || 500).json({ message: error.message });
   }
 };
 
