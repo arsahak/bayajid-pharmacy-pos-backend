@@ -1,6 +1,7 @@
 const Product = require("../model/Product");
 const posCatalog = require("../utils/posCatalog");
 const { uploadToImageBB } = require("../utils/imagebb");
+const { syncInventory } = require("../utils/stock");
 
 /**
  * Check if user has permission to perform action
@@ -407,7 +408,7 @@ const getLowStockProducts = async (req, res) => {
 const getCategories = async (req, res) => {
   try {
     const categories = await Product.distinct("category", { isActive: true });
-    res.json({ categories });
+    res.json({ categories: categories.filter((c) => c) });
   } catch (error) {
     res.status(500).json({ message: error.message });
   }
@@ -729,12 +730,18 @@ const updateProduct = async (req, res) => {
     }
 
     const product = await Product.findByIdAndUpdate(req.params.id, updateData, {
-      new: true,
+      returnDocument: "after",
       runValidators: true,
     })
       .populate("createdBy", "name email")
       .populate("updatedBy", "name email")
       .populate("storeId", "name address");
+
+    // Stock typed on the product form: keep the inventory entry equal
+    const stockChange = product.stock - existingProduct.stock;
+    if (stockChange !== 0) {
+      await syncInventory(product, { change: stockChange, allowShort: true });
+    }
 
     console.log(`✅ Product updated: ${product.name} by ${req.user.name}`);
 
@@ -765,7 +772,7 @@ const deleteProduct = async (req, res) => {
         deletedBy: req.userId,
         deletedAt: new Date(),
       },
-      { new: true }
+      { returnDocument: "after" }
     );
 
     if (!product) {

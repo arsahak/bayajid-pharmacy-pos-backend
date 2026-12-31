@@ -3,7 +3,7 @@ const router = express.Router();
 const User = require("../model/User");
 const RefreshToken = require("../model/RefreshToken");
 const Role = require("../model/Role");
-const { generateTokens, auth, hasPermission } = require("../midleware/auth");
+const { generateTokens, auth } = require("../midleware/auth");
 const jwt = require("jsonwebtoken");
 const crypto = require("crypto");
 const rateLimit = require("express-rate-limit");
@@ -106,109 +106,8 @@ const validatePassword = (password) => {
   return { valid: true };
 };
 
-/**
- * @swagger
- * /api/auth/register:
- *   post:
- *     summary: Register a new user
- *     tags: [Authentication]
- *     security: []
- *     requestBody:
- *       required: true
- *       content:
- *         application/json:
- *           schema:
- *             type: object
- *             required:
- *               - name
- *               - email
- *               - password
- *             properties:
- *               name:
- *                 type: string
- *               email:
- *                 type: string
- *               password:
- *                 type: string
- *               role:
- *                 type: string
- *     responses:
- *       201:
- *         description: User registered successfully
- *       400:
- *         description: User already exists
- */
-router.post("/register", authLimiter, async (req, res) => {
-  try {
-    const { name, email, password, role } = req.body;
-
-    // Input validation
-    if (!name || !email || !password) {
-      return res.status(400).json({
-        message: "Name, email, and password are required",
-      });
-    }
-
-    if (!validateEmail(email)) {
-      return res.status(400).json({ message: "Invalid email format" });
-    }
-
-    const passwordValidation = validatePassword(password);
-    if (!passwordValidation.valid) {
-      return res.status(400).json({ message: passwordValidation.message });
-    }
-
-    // Check if user exists
-    const existingUser = await User.findOne({ email: email.toLowerCase() });
-    if (existingUser) {
-      return res.status(400).json({ message: "User already exists" });
-    }
-
-    // Create new user
-    const user = new User({
-      name: name.trim(),
-      email: email.toLowerCase().trim(),
-      password,
-      role: role || "cashier",
-    });
-    await user.save();
-
-    // Generate tokens
-    const { accessToken, refreshToken } = generateTokens(user._id);
-
-    // Store refresh token
-    const tokenHash = hashToken(refreshToken);
-    const expiresAt = new Date();
-    expiresAt.setDate(expiresAt.getDate() + REFRESH_TOKEN_EXPIRY_DAYS);
-
-    await RefreshToken.create({
-      userId: user._id,
-      token: tokenHash,
-      expiresAt,
-      deviceInfo: getDeviceInfo(req),
-    });
-
-    // Log registration (you can expand this to a separate audit log)
-    console.log(`New user registered: ${user.email} from IP: ${req.ip}`);
-
-    res.status(201).json({
-      message: "User registered successfully",
-      user: {
-        id: user._id,
-        name: user.name,
-        email: user.email,
-        role: user.role,
-      },
-      accessToken,
-      refreshToken,
-    });
-  } catch (error) {
-    console.error("Registration error:", error);
-    res.status(500).json({
-      message: "Registration failed. Please try again later.",
-    });
-  }
-});
+// There is no public registration: staff accounts are created by an authorised
+// user through POST /api/users.
 
 /**
  * @swagger

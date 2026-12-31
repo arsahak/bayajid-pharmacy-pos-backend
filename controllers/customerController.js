@@ -202,7 +202,7 @@ const updateCustomer = async (req, res) => {
     }
 
     const customer = await Customer.findByIdAndUpdate(req.params.id, req.body, {
-      new: true,
+      returnDocument: "after",
       runValidators: true,
     });
 
@@ -227,7 +227,7 @@ const deleteCustomer = async (req, res) => {
     const customer = await Customer.findByIdAndUpdate(
       req.params.id,
       { isActive: false },
-      { new: true }
+      { returnDocument: "after" }
     );
 
     if (!customer) {

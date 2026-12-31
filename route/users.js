@@ -1,25 +1,25 @@
 const express = require("express");
 const router = express.Router();
-const { auth } = require("../midleware/auth");
+const { auth, requirePermission } = require("../midleware/auth");
 const upload = require("../midleware/upload");
 const userController = require("../controllers/userController");
 
 // GET /api/users - Get all users with pagination and search
-router.get("/", auth, userController.getAllUsers);
+router.get("/", auth, requirePermission("canViewUsers"), userController.getAllUsers);
 
 // GET /api/users/me - Get current user
 router.get("/me", auth, userController.getCurrentUser);
 
 // GET /api/users/:id - Get user by ID
-router.get("/:id", auth, userController.getUserById);
+router.get("/:id", auth, requirePermission("canViewUsers", "canEditUsers"), userController.getUserById);
 
 // POST /api/users - Create user
-router.post("/", auth, upload.single("profileImage"), userController.createUser);
+router.post("/", auth, requirePermission("canAddUsers"), upload.single("profileImage"), userController.createUser);
 
 // PUT /api/users/:id - Update user
-router.put("/:id", auth, upload.single("profileImage"), userController.updateUser);
+router.put("/:id", auth, requirePermission("canEditUsers"), upload.single("profileImage"), userController.updateUser);
 
 // DELETE /api/users/:id - Delete user (soft delete)
-router.delete("/:id", auth, userController.deleteUser);
+router.delete("/:id", auth, requirePermission("canDeleteUsers"), userController.deleteUser);
 
 module.exports = router;

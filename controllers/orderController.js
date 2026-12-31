@@ -53,7 +53,7 @@ const getAllOrders = async (req, res) => {
 const updateOrder = async (req, res) => {
   try {
     const order = await Order.findByIdAndUpdate(req.params.id, req.body, {
-      new: true,
+      returnDocument: "after",
     });
     if (!order) {
       return res.status(404).json({ message: "Order not found" });

@@ -369,7 +369,7 @@ const updateCategory = async (req, res) => {
     }
 
     const category = await Category.findByIdAndUpdate(req.params.id, updateData, {
-      new: true,
+      returnDocument: "after",
       runValidators: true,
     })
       .populate("parentCategory", "name slug")
@@ -436,7 +436,7 @@ const deleteCategory = async (req, res) => {
         deletedBy: req.userId,
         deletedAt: new Date(),
       },
-      { new: true }
+      { returnDocument: "after" }
     );
 
     console.log(`🗑️ Category deleted: ${updatedCategory.name} by ${req.user.name}`);

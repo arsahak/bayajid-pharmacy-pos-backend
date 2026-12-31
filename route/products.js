@@ -1,7 +1,7 @@
 const express = require("express");
 const router = express.Router();
 const multer = require("multer");
-const { auth } = require("../midleware/auth");
+const { auth, requirePermission } = require("../midleware/auth");
 const upload = require("../midleware/upload");
 const productController = require("../controllers/productController");
 
@@ -9,6 +9,9 @@ const productController = require("../controllers/productController");
 router.get("/", auth, productController.getAllProducts);
 
 router.get("/all", productController.getPublicProducts);
+
+// GET /api/products/all/categories - Public: category names for the website filter
+router.get("/all/categories", productController.getCategories);
 
 // GET /api/products/pos-catalog - POS catalogue (cached, incremental with ?since=)
 router.get("/pos-catalog", auth, productController.getPosCatalog);
@@ -23,10 +26,10 @@ router.get("/alerts/expired", auth, productController.getExpiredProducts);
 router.get("/alerts/low-stock", auth, productController.getLowStockProducts);
 
 // GET /api/products/meta/categories - Get all unique categories
-router.get("/meta/categories", auth, productController.getCategories);
+router.get("/meta/categories", auth, requirePermission("canViewProducts"), productController.getCategories);
 
 // GET /api/products/meta/brands - Get all unique brands
-router.get("/meta/brands", auth, productController.getBrands);
+router.get("/meta/brands", auth, requirePermission("canViewProducts"), productController.getBrands);
 
 // POST /api/products/bulk-import - Bulk import products
 router.post("/bulk-import", auth, productController.bulkImportProducts);

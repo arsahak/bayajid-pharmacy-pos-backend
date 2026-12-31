@@ -48,37 +48,33 @@ const requireRole = (...roles) => {
   };
 };
 
-// Permission checker middleware
-const hasPermission = (resource, action) => {
+/**
+ * Allow the request when the user has at least one of the given permissions.
+ * These are the same user.permissions.canXxx flags the dashboard shows and
+ * edits on the user form. super_admin always passes.
+ */
+const requirePermission = (...permissions) => {
+  // Catch typos at startup instead of silently blocking everyone
+  for (const permission of permissions) {
+    if (!User.schema.path(`permissions.${permission}`)) {
+      throw new Error(`Unknown permission: ${permission}`);
+    }
+  }
+
   return (req, res, next) => {
     if (!req.user) {
       return res.status(401).json({ message: 'Authentication required' });
     }
 
-    // Super admin has all permissions
-    if (req.user.role === 'super_admin') {
+    if (
+      req.user.role === 'super_admin' ||
+      permissions.some((permission) => req.user.permissions?.[permission] === true)
+    ) {
       return next();
     }
 
-    // Check role permissions
-    const role = req.user.roleId;
-    if (role && role.permissions) {
-      const permission = role.permissions.find(p => p.resource === resource);
-      if (permission && permission.actions.includes(action)) {
-        return next();
-      }
-    }
-
-    // Check user's custom permissions
-    if (req.user.permissions) {
-      const userPermission = req.user.permissions.find(p => p.resource === resource);
-      if (userPermission && userPermission.actions.includes(action)) {
-        return next();
-      }
-    }
-
-    return res.status(403).json({ 
-      message: `You don't have permission to ${action} ${resource}` 
+    return res.status(403).json({
+      message: 'You do not have permission to perform this action'
     });
   };
 };
@@ -99,4 +95,4 @@ const generateTokens = (userId) => {
   return { accessToken, refreshToken };
 };
 
-module.exports = { auth, requireRole, hasPermission, generateTokens };
+module.exports = { auth, requireRole, requirePermission, generateTokens };

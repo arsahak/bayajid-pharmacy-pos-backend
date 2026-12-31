@@ -31,6 +31,42 @@ const parsePermissions = (permissions) => {
   }
 };
 
+const PERMISSION_KEYS = Object.keys(User.schema.paths)
+  .filter((path) => path.startsWith("permissions."))
+  .map((path) => path.slice("permissions.".length));
+
+const ROLE_RANK = { cashier: 1, manager: 2, admin: 3, super_admin: 4 };
+
+/**
+ * Stop staff from raising their own or someone else's access. Except for
+ * super_admin, a user may only:
+ * - change users with a lower role than their own (or their own account)
+ * - assign roles up to their own
+ * - turn on permissions they have themselves
+ * Returns an error message, or null when the change is allowed.
+ */
+const checkUserChange = (actor, { target, role, permissions }) => {
+  if (actor.role === "super_admin") return null;
+
+  if (target && !target._id.equals(actor._id) && ROLE_RANK[target.role] >= ROLE_RANK[actor.role]) {
+    return "You can only change users with a lower role than yours";
+  }
+  if (role && ROLE_RANK[role] > ROLE_RANK[actor.role]) {
+    return "You cannot assign a role higher than your own";
+  }
+
+  const notAllowed = PERMISSION_KEYS.filter(
+    (key) =>
+      permissions?.[key] === true &&
+      !target?.permissions?.[key] &&
+      !actor.permissions?.[key]
+  );
+  if (notAllowed.length > 0) {
+    return `You cannot give permissions you do not have: ${notAllowed.join(", ")}`;
+  }
+  return null;
+};
+
 /**
  * Get all users with pagination and search
  */
@@ -160,6 +196,11 @@ const createUser = async (req, res) => {
       return res.status(permError.status || 400).json({ message: permError.message });
     }
 
+    const notAllowed = checkUserChange(req.user, { role: req.body.role, permissions });
+    if (notAllowed) {
+      return res.status(403).json({ message: notAllowed });
+    }
+
     // Upload image to ImageBB if provided
     let profileImageUrl = null;
     if (req.file) {
@@ -217,28 +258,45 @@ const updateUser = async (req, res) => {
       }
     }
 
-    const updateData = {
-      name: req.body.name,
-      email: req.body.email,
-      phone: req.body.phone,
-      address: req.body.address,
-      role: req.body.role,
-    };
-
-    if (permissions) {
-      updateData.permissions = permissions;
+    const user = await User.findById(req.params.id);
+    if (!user) {
+      return res.status(404).json({ message: "User not found" });
     }
 
-    // Only update password if provided
+    const notAllowed = checkUserChange(req.user, {
+      target: user,
+      role: req.body.role,
+      permissions,
+    });
+    if (notAllowed) {
+      return res.status(403).json({ message: notAllowed });
+    }
+
+    for (const field of ["name", "email", "phone", "address", "role"]) {
+      if (req.body[field] !== undefined) user[field] = req.body[field];
+    }
+
+    if (permissions) {
+      for (const key of PERMISSION_KEYS) {
+        if (permissions[key] !== undefined) {
+          user.permissions[key] = permissions[key] === true;
+        }
+      }
+    }
+
+    // Only update password if provided. The new password also clears a lock
+    // caused by failed logins with the old one.
     if (req.body.password && req.body.password.trim() !== "") {
-      updateData.password = req.body.password;
+      user.password = req.body.password;
+      user.passwordChangedAt = new Date();
+      user.loginAttempts = 0;
+      user.lockUntil = undefined;
     }
 
     // Upload new profile image to ImageBB if provided
     if (req.file) {
       try {
-        const profileImageUrl = await uploadProfileImage(req.file);
-        updateData.profileImage = profileImageUrl;
+        user.profileImage = await uploadProfileImage(req.file);
       } catch (imageError) {
         return res.status(imageError.status || 500).json({
           message: imageError.message,
@@ -247,20 +305,16 @@ const updateUser = async (req, res) => {
       }
     }
 
+    // save() (not findByIdAndUpdate) so the model's pre-save hook hashes the password
+    await user.save();
     userCache.clear();
-    const user = await User.findByIdAndUpdate(req.params.id, updateData, {
-      new: true,
-      runValidators: true,
-    })
+
+    const updatedUser = await User.findById(user._id)
       .select("-password")
       .populate("roleId", "name permissions")
       .populate("createdBy", "name email");
 
-    if (!user) {
-      return res.status(404).json({ message: "User not found" });
-    }
-
-    res.json(user);
+    res.json(updatedUser);
   } catch (error) {
     if (error.code === 11000) {
       return res.status(400).json({ message: "Email already exists" });
@@ -274,16 +328,22 @@ const updateUser = async (req, res) => {
  */
 const deleteUser = async (req, res) => {
   try {
-    userCache.clear();
+    const target = await User.findById(req.params.id);
+    if (!target) {
+      return res.status(404).json({ message: "User not found" });
+    }
+
+    const notAllowed = checkUserChange(req.user, { target });
+    if (notAllowed) {
+      return res.status(403).json({ message: notAllowed });
+    }
+
     const user = await User.findByIdAndUpdate(
       req.params.id,
       { isActive: false },
-      { new: true }
+      { returnDocument: "after" }
     );
-
-    if (!user) {
-      return res.status(404).json({ message: "User not found" });
-    }
+    userCache.clear();
 
     res.json({ message: "User deleted successfully", user: { id: user._id, name: user.name } });
   } catch (error) {

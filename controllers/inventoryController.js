@@ -1,5 +1,6 @@
 const Inventory = require("../model/Inventory");
 const Product = require("../model/Product");
+const { changeStock } = require("../utils/stock");
 
 /**
  * Get all inventory for a store with filters
@@ -152,10 +153,11 @@ const getInventoryStats = async (req, res) => {
  */
 const adjustInventory = async (req, res) => {
   try {
-    const { productId, storeId, adjustment, reason, location, minStock, maxStock, expiryDate } = req.body;
+    const { productId, storeId, reason, location, minStock, maxStock, expiryDate } = req.body;
+    const adjustment = Number(req.body.adjustment);
 
     // Validation
-    if (!productId || !storeId || adjustment === undefined) {
+    if (!productId || !storeId || !Number.isFinite(adjustment)) {
       return res.status(400).json({
         message: "Product ID, Store ID, and adjustment quantity are required",
       });
@@ -179,23 +181,35 @@ const adjustInventory = async (req, res) => {
       }
     }
 
-    // Find or create inventory entry
+    const product = await Product.findById(productId);
+    if (!product) {
+      return res.status(404).json({ message: "Product not found" });
+    }
+    if (newExpiryDate) {
+      product.expiryDate = newExpiryDate;
+      product.hasExpiry = true;
+    }
+
+    // A manual correction may remove more than we think we have: stock stops at 0
+    await changeStock(product, { storeId, change: adjustment, allowShort: true });
+
+    // Find or create this store's inventory entry
     let inventory = await Inventory.findOne({ productId, storeId });
 
     if (!inventory) {
-      // Create new inventory entry
+      // First entry of this product: it holds all of the product's stock, not
+      // only this adjustment. If other stores have entries, it holds this store's.
+      const inOtherStores = await Inventory.exists({ productId });
       inventory = new Inventory({
         productId,
         storeId,
-        quantity: Math.max(0, adjustment),
+        quantity: inOtherStores ? Math.max(0, adjustment) : product.stock,
         minStock: minStock || 10,
         maxStock: maxStock || 1000,
         location: location || "Main Store",
         lastRestocked: new Date(),
       });
     } else {
-      // Update existing inventory
-      inventory.quantity = Math.max(0, inventory.quantity + adjustment);
       if (location) inventory.location = location;
       if (minStock !== undefined) inventory.minStock = minStock;
       if (maxStock !== undefined) inventory.maxStock = maxStock;
@@ -203,17 +217,6 @@ const adjustInventory = async (req, res) => {
     }
 
     await inventory.save();
-
-    // Also update product stock if product has stock field
-    const product = await Product.findById(productId);
-    if (product && product.stock !== undefined) {
-      product.stock = Math.max(0, product.stock + adjustment);
-      if (newExpiryDate) {
-        product.expiryDate = newExpiryDate;
-        product.hasExpiry = true;
-      }
-      await product.save();
-    }
 
     const populatedInventory = await Inventory.findById(inventory._id)
       .populate("productId", "name sku barcode")
@@ -246,13 +249,15 @@ const batchAdjustInventory = async (req, res) => {
 
     for (const adj of adjustments) {
       try {
-        const { productId, storeId, adjustment } = adj;
+        const { productId, storeId } = adj;
+        const adjustment = Number(adj.adjustment);
+        if (!Number.isFinite(adjustment)) throw new Error("Invalid adjustment quantity");
 
-        let inventory = await Inventory.findOne({ productId, storeId });
+        const inventory = await Inventory.findOne({ productId, storeId });
+        const product = inventory && (await Product.findById(productId));
 
-        if (inventory) {
-          inventory.quantity = Math.max(0, inventory.quantity + adjustment);
-          await inventory.save();
+        if (product) {
+          await changeStock(product, { storeId, change: adjustment, allowShort: true });
           results.push({ productId, success: true });
         } else {
           errors.push({ productId, error: "Inventory not found" });

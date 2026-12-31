@@ -1,15 +1,15 @@
 const express = require("express");
 const router = express.Router();
-const { auth } = require("../midleware/auth");
+const { auth, requirePermission } = require("../midleware/auth");
 const orderController = require("../controllers/orderController");
 
 // POST /api/orders - Create new order
-router.post("/", auth, orderController.createOrder);
+router.post("/", auth, requirePermission("canCreateOrders"), orderController.createOrder);
 
 // GET /api/orders - Get all orders
-router.get("/", auth, orderController.getAllOrders);
+router.get("/", auth, requirePermission("canViewOrders"), orderController.getAllOrders);
 
 // PUT /api/orders/:id - Update order
-router.put("/:id", auth, orderController.updateOrder);
+router.put("/:id", auth, requirePermission("canEditOrders"), orderController.updateOrder);
 
 module.exports = router;

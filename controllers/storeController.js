@@ -79,7 +79,7 @@ const createStore = async (req, res) => {
 const updateStore = async (req, res) => {
   try {
     const store = await Store.findByIdAndUpdate(req.params.id, req.body, {
-      new: true,
+      returnDocument: "after",
       runValidators: true,
     });
 
@@ -103,7 +103,7 @@ const deleteStore = async (req, res) => {
     const store = await Store.findByIdAndUpdate(
       req.params.id,
       { isActive: false },
-      { new: true }
+      { returnDocument: "after" }
     );
 
     if (!store) {

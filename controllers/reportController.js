@@ -3,6 +3,10 @@ const Customer = require("../model/Customer");
 const Product = require("../model/Product");
 const Inventory = require("../model/Inventory");
 
+// Money given back is not income: refunded sales stay out of every sales figure,
+// as on the dashboard. Due sales are included (the dashboard lists them apart).
+const NOT_REFUNDED = { status: { $ne: "refunded" } };
+
 /**
  * Group sales by time period
  */
@@ -57,7 +61,7 @@ const getSalesReport = async (req, res) => {
     const { storeId, from, to, groupBy = "day" } = req.query;
 
     // Build query
-    const query = {};
+    const query = { ...NOT_REFUNDED };
     if (storeId) query.storeId = storeId;
     if (from || to) {
       query.createdAt = {};
@@ -113,16 +117,16 @@ const getSalesReport = async (req, res) => {
     const productSales = {};
     sales.forEach((sale) => {
       sale.items.forEach((item) => {
-        const productKey = item.productId?.toString() || item.name;
+        const productKey = item.productId?.toString() || item.productName;
         if (!productSales[productKey]) {
           productSales[productKey] = {
-            name: item.name,
+            name: item.productName,
             quantity: 0,
             revenue: 0,
           };
         }
         productSales[productKey].quantity += item.quantity;
-        productSales[productKey].revenue += item.totalPrice;
+        productSales[productKey].revenue += item.total || 0;
       });
     });
 
@@ -169,7 +173,7 @@ const getSalesByProduct = async (req, res) => {
   try {
     const { storeId, from, to, limit = 20 } = req.query;
 
-    const query = {};
+    const query = { ...NOT_REFUNDED };
     if (storeId) query.storeId = storeId;
     if (from || to) {
       query.createdAt = {};
@@ -182,11 +186,11 @@ const getSalesByProduct = async (req, res) => {
     const productStats = {};
     sales.forEach((sale) => {
       sale.items.forEach((item) => {
-        const key = item.productId?.toString() || item.name;
+        const key = item.productId?.toString() || item.productName;
         if (!productStats[key]) {
           productStats[key] = {
             productId: item.productId,
-            name: item.name,
+            name: item.productName,
             sku: item.sku,
             quantity: 0,
             revenue: 0,
@@ -194,7 +198,7 @@ const getSalesByProduct = async (req, res) => {
           };
         }
         productStats[key].quantity += item.quantity;
-        productStats[key].revenue += item.totalPrice;
+        productStats[key].revenue += item.total || 0;
         productStats[key].orders++;
       });
     });
@@ -216,7 +220,7 @@ const getFinancialReport = async (req, res) => {
   try {
     const { storeId, from, to } = req.query;
 
-    const query = {};
+    const query = { ...NOT_REFUNDED };
     if (storeId) query.storeId = storeId;
     if (from || to) {
       query.createdAt = {};
@@ -304,7 +308,7 @@ const getProfitLossReport = async (req, res) => {
   try {
     const { storeId, from, to } = req.query;
 
-    const query = {};
+    const query = { ...NOT_REFUNDED };
     if (storeId) query.storeId = storeId;
     if (from || to) {
       query.createdAt = {};
@@ -374,7 +378,7 @@ const getCustomerReport = async (req, res) => {
 
     const customers = await Customer.find(customerQuery);
 
-    const salesQuery = {};
+    const salesQuery = { ...NOT_REFUNDED };
     if (from || to) {
       salesQuery.createdAt = {};
       if (from) salesQuery.createdAt.$gte = new Date(from);
@@ -449,7 +453,7 @@ const getCustomerRetentionReport = async (req, res) => {
   try {
     const { from, to } = req.query;
 
-    const salesQuery = {};
+    const salesQuery = { ...NOT_REFUNDED };
     if (from || to) {
       salesQuery.createdAt = {};
       if (from) salesQuery.createdAt.$gte = new Date(from);
@@ -574,7 +578,7 @@ const getStockMovementReport = async (req, res) => {
   try {
     const { storeId, from, to } = req.query;
 
-    const salesQuery = {};
+    const salesQuery = { ...NOT_REFUNDED };
     if (storeId) salesQuery.storeId = storeId;
     if (from || to) {
       salesQuery.createdAt = {};
@@ -592,14 +596,14 @@ const getStockMovementReport = async (req, res) => {
         if (productId) {
           if (!productMovement[productId]) {
             productMovement[productId] = {
-              name: item.name,
+              name: item.productName,
               sku: item.sku,
               sold: 0,
               revenue: 0,
             };
           }
           productMovement[productId].sold += item.quantity;
-          productMovement[productId].revenue += item.totalPrice;
+          productMovement[productId].revenue += item.total || 0;
         }
       });
     });

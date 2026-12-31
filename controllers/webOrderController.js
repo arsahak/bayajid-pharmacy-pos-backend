@@ -1,12 +1,13 @@
 const jwt = require("jsonwebtoken");
+const mongoose = require("mongoose");
 const WebOrder = require("../model/WebOrder");
 const Customer = require("../model/Customer");
 const Product = require("../model/Product");
-const Inventory = require("../model/Inventory");
 const Store = require("../model/Store");
 const Sale = require("../model/Sale");
 const { generateCustomerToken } = require("../midleware/customerAuth");
 const { sendSms } = require("../utils/sms");
+const { changeStock } = require("../utils/stock");
 
 // Confirms a phone number was OTP-verified via /api/otp/verify within the last 10 minutes
 const isPhoneVerified = (verificationToken, phone) => {
@@ -26,6 +27,59 @@ const checkPermission = (user, permission, action = "perform this action") => {
     return { status: 403, message: `You do not have permission to ${action}` };
   }
   return null;
+};
+
+const roundMoney = (amount) => Math.round(amount * 100) / 100;
+
+// Price a customer pays online. Same rule as website/lib/pricing.ts, so the
+// order total matches the price shown on the site.
+const getOnlinePrice = ({ price, discountPrice, discountPercentage }) => {
+  if (discountPrice > 0 && discountPrice < price) return roundMoney(discountPrice);
+  if (discountPercentage > 0) return roundMoney(price - (price * discountPercentage) / 100);
+  return roundMoney(price);
+};
+
+/**
+ * Build order lines from our own product records. Only the product ID and the
+ * quantity are taken from the request; name and price sent by the browser are
+ * ignored because anyone can change them.
+ */
+const buildOrderItems = async (items) => {
+  const badRequest = (message) => Object.assign(new Error(message), { status: 400 });
+
+  for (const item of items) {
+    if (!item || typeof item.productId !== "string" || !mongoose.isValidObjectId(item.productId)) {
+      throw badRequest("Order contains an invalid product");
+    }
+    if (!Number.isInteger(item.quantity) || item.quantity < 1) {
+      throw badRequest("Quantity must be a whole number of at least 1");
+    }
+  }
+
+  const products = await Product.find({
+    _id: { $in: items.map((item) => item.productId) },
+    isActive: true,
+  })
+    .select("name price discountPrice discountPercentage")
+    .lean();
+  const productsById = new Map(products.map((product) => [String(product._id), product]));
+
+  return items.map((item) => {
+    const product = productsById.get(item.productId);
+    if (!product) {
+      throw badRequest(
+        `${item.name ? `"${item.name}"` : "A product"} is no longer available. Please remove it from your cart.`
+      );
+    }
+    const price = getOnlinePrice(product);
+    return {
+      productId: product._id,
+      name: product.name,
+      price,
+      quantity: item.quantity,
+      subtotal: roundMoney(price * item.quantity),
+    };
+  });
 };
 
 /**
@@ -53,6 +107,9 @@ const createWebOrder = async (req, res) => {
       return res.status(401).json({ message: "Phone verification required or expired. Please verify again." });
     }
 
+    const orderItems = await buildOrderItems(items);
+    const subtotal = roundMoney(orderItems.reduce((sum, item) => sum + item.subtotal, 0));
+
     // Find or create the customer account for this phone number.
     // A verified order also reactivates a previously soft-deleted customer -
     // otherwise they'd get a token from a customer record that customerAuth
@@ -73,15 +130,6 @@ const createWebOrder = async (req, res) => {
       });
       console.log(`✅ Customer account created: ${customer.name} (${customer.phone})`);
     }
-
-    const orderItems = items.map((item) => ({
-      productId: item.productId || undefined,
-      name: item.name,
-      price: item.price,
-      quantity: item.quantity,
-      subtotal: item.price * item.quantity,
-    }));
-    const subtotal = orderItems.reduce((sum, item) => sum + item.subtotal, 0);
 
     const orderCount = await WebOrder.countDocuments();
     const orderNo = `WEB-${Date.now()}-${orderCount + 1}`;
@@ -128,7 +176,7 @@ const createWebOrder = async (req, res) => {
     res.status(201).json({ order, accessToken, customer });
   } catch (error) {
     console.error("Error creating web order:", error);
-    res.status(500).json({ message: error.message });
+    res.status(error.status || 500).json({ message: error.message });
   }
 };
 
@@ -282,7 +330,7 @@ const updateWebOrder = async (req, res) => {
     }
 
     const order = await WebOrder.findByIdAndUpdate(req.params.id, updates, {
-      new: true,
+      returnDocument: "after",
       runValidators: true,
     });
 
@@ -340,24 +388,7 @@ const confirmWebOrder = async (req, res) => {
       if (!product) {
         throw Object.assign(new Error(`Product not found for order item "${item.name}"`), { status: 400 });
       }
-      if (product.stock < item.quantity) {
-        throw Object.assign(
-          new Error(`Insufficient stock for ${product.name}. Available: ${product.stock}, Required: ${item.quantity}`),
-          { status: 400 }
-        );
-      }
-
-      product.stock -= item.quantity;
-      await product.save({ session });
-
-      const inventory = await Inventory.findOne({ productId: item.productId, storeId: store._id }).session(session);
-      if (inventory) {
-        if (inventory.quantity < item.quantity) {
-          throw Object.assign(new Error(`Insufficient inventory for ${product.name}`), { status: 400 });
-        }
-        inventory.quantity -= item.quantity;
-        await inventory.save({ session });
-      }
+      await changeStock(product, { storeId: store._id, change: -item.quantity, session });
 
       saleItems.push({
         productId: item.productId,
@@ -436,31 +467,27 @@ const cancelWebOrder = async (req, res) => {
       throw Object.assign(new Error(`Cannot cancel an order that is already ${order.status}`), { status: 400 });
     }
 
-    const hadStockDeducted = order.status === "confirmed" || order.status === "processing";
+    const sale = order.saleId ? await Sale.findById(order.saleId).session(session) : null;
+    // Confirming took the items out of stock. Refunding the linked sale from the
+    // Sales page already puts them back, so do not return them a second time.
+    const returnStock =
+      ["confirmed", "processing"].includes(order.status) && sale?.status !== "refunded";
 
-    if (hadStockDeducted) {
-      const store = await Store.findOne({ isActive: true }).session(session);
+    if (returnStock) {
+      const store = sale ? null : await Store.findOne({ isActive: true }).session(session);
+      const storeId = sale?.storeId || store?._id;
 
       for (const item of order.items) {
         if (!item.productId) continue;
-
         const product = await Product.findById(item.productId).session(session);
         if (product) {
-          product.stock += item.quantity;
-          await product.save({ session });
-        }
-
-        if (store) {
-          const inventory = await Inventory.findOne({ productId: item.productId, storeId: store._id }).session(session);
-          if (inventory) {
-            inventory.quantity += item.quantity;
-            await inventory.save({ session });
-          }
+          await changeStock(product, { storeId, change: item.quantity, session });
         }
       }
 
-      if (order.saleId) {
-        await Sale.findByIdAndUpdate(order.saleId, { status: "refunded" }, { session });
+      if (sale) {
+        sale.status = "refunded";
+        await sale.save({ session });
       }
     }
 
@@ -471,7 +498,7 @@ const cancelWebOrder = async (req, res) => {
 
     await session.commitTransaction();
 
-    console.log(`✅ Web order cancelled: ${order.orderNo}${hadStockDeducted ? " (stock restored)" : ""}`);
+    console.log(`✅ Web order cancelled: ${order.orderNo}${returnStock ? " (stock restored)" : ""}`);
     res.json({ order });
   } catch (error) {
     await session.abortTransaction();

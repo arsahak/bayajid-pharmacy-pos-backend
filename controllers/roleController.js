@@ -48,7 +48,7 @@ const updateRole = async (req, res) => {
   try {
     userCache.clear();
     const role = await Role.findByIdAndUpdate(req.params.id, req.body, {
-      new: true,
+      returnDocument: "after",
       runValidators: true,
     });
     if (!role) {
@@ -69,7 +69,7 @@ const deleteRole = async (req, res) => {
     const role = await Role.findByIdAndUpdate(
       req.params.id,
       { isActive: false },
-      { new: true }
+      { returnDocument: "after" }
     );
     if (!role) {
       return res.status(404).json({ message: "Role not found" });

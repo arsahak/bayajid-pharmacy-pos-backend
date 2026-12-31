@@ -1,13 +1,13 @@
 const express = require("express");
 const router = express.Router();
-const { auth, requireRole } = require("../midleware/auth");
+const { auth, requireRole, requirePermission } = require("../midleware/auth");
 const roleController = require("../controllers/roleController");
 
 // GET /api/roles - Get all roles
-router.get("/", auth, roleController.getAllRoles);
+router.get("/", auth, requirePermission("canManageRoles", "canViewUsers"), roleController.getAllRoles);
 
 // GET /api/roles/:id - Get role by ID
-router.get("/:id", auth, roleController.getRoleById);
+router.get("/:id", auth, requirePermission("canManageRoles", "canViewUsers"), roleController.getRoleById);
 
 // POST /api/roles - Create role (only super admin and admin)
 router.post("/", auth, requireRole("super_admin", "admin"), roleController.createRole);

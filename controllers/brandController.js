@@ -133,7 +133,7 @@ exports.createBrand = async (req, res) => {
     // Check permission
     const permissionError = checkPermission(
       req.user,
-      "canManageProducts",
+      "canAddProducts",
       "create brands"
     );
     if (permissionError) {
@@ -201,7 +201,7 @@ exports.updateBrand = async (req, res) => {
     // Check permission
     const permissionError = checkPermission(
       req.user,
-      "canManageProducts",
+      "canEditProducts",
       "update brands"
     );
     if (permissionError) {
@@ -247,7 +247,7 @@ exports.updateBrand = async (req, res) => {
     const updatedBrand = await Brand.findByIdAndUpdate(
       id,
       updateData,
-      { new: true, runValidators: true }
+      { returnDocument: "after", runValidators: true }
     );
 
     res.status(200).json({
@@ -271,7 +271,7 @@ exports.deleteBrand = async (req, res) => {
     // Check permission
     const permissionError = checkPermission(
       req.user,
-      "canManageProducts",
+      "canDeleteProducts",
       "delete brands"
     );
     if (permissionError) {

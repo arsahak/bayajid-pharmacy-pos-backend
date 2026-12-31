@@ -105,7 +105,7 @@ categorySchema.virtual('subCategories', {
 });
 
 // Generate slug from name before saving
-categorySchema.pre('save', async function(next) {
+categorySchema.pre('save', async function() {
   if (this.isModified('name')) {
     // Generate slug from name
     let slug = this.name
@@ -135,8 +135,6 @@ categorySchema.pre('save', async function(next) {
   } else {
     this.level = 0;
   }
-
-  next();
 });
 
 // Ensure virtuals are included when converting to JSON
