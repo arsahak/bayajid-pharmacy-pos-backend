@@ -216,6 +216,7 @@ app.use("/api/categories", categoryRoutes);
 app.use("/api/brands", brandRoutes);
 app.use("/api/inventory", inventoryRoutes);
 app.use("/api/sales", salesRoutes);
+app.use("/api/notes", require("./route/notes"));
 app.use("/api/orders", orderRoutes);
 app.use("/api/web-orders", webOrderRoutes);
 app.use("/api/otp", otpRoutes);

@@ -1,4 +1,19 @@
 const Settings = require("../model/Settings");
+const Store = require("../model/Store");
+
+/**
+ * First settings of a shop: its own name, and what the POS uses everywhere
+ */
+const defaultSettings = async () => {
+  const store = await Store.findOne({ isActive: true }).sort({ createdAt: 1 });
+  return {
+    businessName: store?.name || "My Business",
+    businessType: "pharmacy",
+    currency: "BDT",
+    currencySymbol: "৳",
+    timezone: "Asia/Dhaka",
+  };
+};
 
 /**
  * Get application settings
@@ -9,18 +24,30 @@ const getSettings = async (req, res) => {
 
     // If no settings exist, create default
     if (!settings) {
-      settings = new Settings({
-        businessName: "My Business",
-        currency: "USD",
-        currencySymbol: "$",
-        timezone: "UTC",
-      });
+      settings = new Settings(await defaultSettings());
       await settings.save();
     }
 
     res.json(settings);
   } catch (error) {
     console.error("Error fetching settings:", error);
+    res.status(500).json({ message: error.message });
+  }
+};
+
+/**
+ * Shop details printed on the invoice, for every signed-in cashier. Only what
+ * somebody saved: a field that is missing here was never set.
+ */
+const getInvoiceDetails = async (req, res) => {
+  try {
+    const settings = await Settings.findOne({ isActive: true, lastModifiedBy: { $ne: null } })
+      .select("-_id businessName logo tagline address phone website proprietor")
+      .lean();
+
+    res.json(settings || {});
+  } catch (error) {
+    console.error("Error fetching invoice details:", error);
     res.status(500).json({ message: error.message });
   }
 };
@@ -71,6 +98,10 @@ const updateGeneralSettings = async (req, res) => {
       businessType,
       logo,
       tagline,
+      address,
+      phone,
+      website,
+      proprietor,
       currency,
       currencySymbol,
       currencyPosition,
@@ -84,6 +115,10 @@ const updateGeneralSettings = async (req, res) => {
     if (businessType) settings.businessType = businessType;
     if (logo !== undefined) settings.logo = logo;
     if (tagline !== undefined) settings.tagline = tagline;
+    if (address !== undefined) settings.address = address;
+    if (phone !== undefined) settings.phone = phone;
+    if (website !== undefined) settings.website = website;
+    if (proprietor !== undefined) settings.proprietor = proprietor;
     if (currency) settings.currency = currency;
     if (currencySymbol) settings.currencySymbol = currencySymbol;
     if (currencyPosition) settings.currencyPosition = currencyPosition;
@@ -331,17 +366,14 @@ const resetSettings = async (req, res) => {
     await Settings.updateMany({ isActive: true }, { isActive: false });
 
     // Create new default settings
-    const defaultSettings = new Settings({
-      businessName: "My Business",
-      currency: "USD",
-      currencySymbol: "$",
-      timezone: "UTC",
+    const settings = new Settings({
+      ...(await defaultSettings()),
       lastModifiedBy: req.user._id,
     });
 
-    await defaultSettings.save();
+    await settings.save();
 
-    res.json({ message: "Settings reset to defaults", settings: defaultSettings });
+    res.json({ message: "Settings reset to defaults", settings });
   } catch (error) {
     console.error("Error resetting settings:", error);
     res.status(500).json({ message: error.message });
@@ -350,6 +382,7 @@ const resetSettings = async (req, res) => {
 
 module.exports = {
   getSettings,
+  getInvoiceDetails,
   updateSettings,
   updateGeneralSettings,
   updateTaxSettings,

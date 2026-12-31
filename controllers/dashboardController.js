@@ -6,6 +6,7 @@ const Product = require("../model/Product");
 const Inventory = require("../model/Inventory");
 const Supplier = require("../model/Supplier");
 const SourcedItem = require("../model/SourcedItem");
+const { notDeleted } = require("../utils/stock");
 
 /**
  * Get dashboard overview data
@@ -77,6 +78,12 @@ const getDashboardOverview = async (req, res) => {
       createdAt: { $gte: todayStart, $lte: todayEnd },
     };
 
+    const lowStockQuery = {
+      ...(await notDeleted()),
+      ...(storeId && { storeId }),
+      $expr: { $lte: ["$quantity", "$minStock"] },
+    };
+
     // Fetch all data in parallel
     const [
       currentSales,
@@ -86,6 +93,7 @@ const getDashboardOverview = async (req, res) => {
       todayOrderCount,
       totalCustomers,
       totalSuppliers,
+      lowStockCount,
       lowStockProducts,
       recentSales,
       topProducts,
@@ -111,11 +119,10 @@ const getDashboardOverview = async (req, res) => {
       // Customer / supplier totals
       Customer.countDocuments({ isActive: true }),
       Supplier.countDocuments({ isActive: true }),
-      // Low stock
-      Inventory.find({
-        ...(storeId && { storeId }),
-        $expr: { $lte: ["$quantity", "$minQuantity"] },
-      })
+      // Low stock: how many, and the 10 lowest
+      Inventory.countDocuments(lowStockQuery),
+      Inventory.find(lowStockQuery)
+        .sort({ quantity: 1, updatedAt: -1 })
         .populate("productId", "name")
         .limit(10),
       // Recent sales (completed + due)
@@ -361,7 +368,7 @@ const getDashboardOverview = async (req, res) => {
         suppliers: totalSuppliers,
         customers: totalCustomers,
         orders: currentOrderCount,
-        lowStockItems: lowStockProducts.length,
+        lowStockItems: lowStockCount,
       },
 
       // Customer analytics
@@ -388,7 +395,7 @@ const getDashboardOverview = async (req, res) => {
         id: inv._id,
         productName: inv.productId?.name || "Unknown",
         currentStock: inv.quantity,
-        minStock: inv.minQuantity,
+        minStock: inv.minStock,
       })),
 
       // Date range info

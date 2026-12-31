@@ -76,6 +76,8 @@ const saleSchema = new mongoose.Schema({
     default: 0,
     min: 0
   },
+  // When the money of a due sale came in; empty for sales paid at the till
+  duePaidAt: Date,
   // Extra cash kept from the customer's change (e.g. no ৳5 coin to give back).
   // Not printed on the invoice as its own line; tracked in reports as other income.
   extraCharge: {

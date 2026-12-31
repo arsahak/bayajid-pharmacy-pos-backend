@@ -1,5 +1,6 @@
 const Barcode = require("../model/Barcode");
 const Product = require("../model/Product");
+const { escapeRegex } = require("../utils/search");
 
 /**
  * Calculate EAN13 check digit
@@ -217,7 +218,7 @@ exports.getAllBarcodes = async (req, res) => {
     const query = {};
 
     if (search) {
-      query.barcode = { $regex: search, $options: "i" };
+      query.barcode = { $regex: escapeRegex(search), $options: "i" };
     }
 
     if (productId) {

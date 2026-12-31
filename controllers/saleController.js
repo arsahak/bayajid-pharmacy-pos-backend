@@ -2,6 +2,8 @@ const Sale = require("../model/Sale");
 const Product = require("../model/Product");
 const SourcedItem = require("../model/SourcedItem");
 const { changeStock } = require("../utils/stock");
+const { escapeRegex } = require("../utils/search");
+const { settleDue } = require("../utils/due");
 
 /**
  * Check the items, take them out of stock and save the sale, all in the given
@@ -24,6 +26,11 @@ const recordSale = async (req, session) => {
 
   if (!items || items.length === 0) {
     throw new Error("At least one item is required");
+  }
+
+  // Without a customer nobody knows later who has to pay
+  if (isDue && !customerId) {
+    throw new Error("A due sale needs a customer: enter the mobile number");
   }
 
   // Calculate totals
@@ -205,7 +212,7 @@ const getAllSales = async (req, res) => {
 
     // Search by sale number
     if (search) {
-      query.saleNo = { $regex: search, $options: "i" };
+      query.saleNo = { $regex: escapeRegex(search), $options: "i" };
     }
 
     const sales = await Sale.find(query)
@@ -321,10 +328,12 @@ const updateSale = async (req, res) => {
     // Only allow updating notes, status, and dueAmount (not items or amounts)
     const applyChanges = (doc) => {
       if (notes !== undefined) doc.notes = notes;
-      if (status && ["completed", "refunded", "partially_refunded", "due"].includes(status)) {
+      if (dueAmount !== undefined) doc.dueAmount = dueAmount;
+      if (doc.status === "due" && status === "completed") {
+        settleDue(doc);
+      } else if (status && ["completed", "refunded", "partially_refunded", "due"].includes(status)) {
         doc.status = status;
       }
-      if (dueAmount !== undefined) doc.dueAmount = dueAmount;
     };
 
     if (status === "refunded" && sale.status !== "refunded") {

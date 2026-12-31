@@ -6,6 +6,9 @@ const settingController = require("../controllers/settingController");
 // GET /api/settings - Get application settings
 router.get("/", auth, requirePermission("canManageSettings", "canManageTaxSettings", "canManagePaymentMethods", "canManageReceiptSettings"), settingController.getSettings);
 
+// GET /api/settings/invoice - Shop details for the invoice (any signed-in user)
+router.get("/invoice", auth, settingController.getInvoiceDetails);
+
 // PUT /api/settings - Update application settings
 router.put("/", auth, requirePermission("canManageSettings"), settingController.updateSettings);
 

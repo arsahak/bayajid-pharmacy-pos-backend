@@ -2,6 +2,7 @@ const Product = require("../model/Product");
 const posCatalog = require("../utils/posCatalog");
 const { uploadToImageBB } = require("../utils/imagebb");
 const { syncInventory } = require("../utils/stock");
+const { escapeRegex } = require("../utils/search");
 
 /**
  * Check if user has permission to perform action
@@ -186,12 +187,12 @@ const getAllProducts = async (req, res) => {
     // Search
     if (search) {
       query.$or = [
-        { name: { $regex: search, $options: "i" } },
-        { genericName: { $regex: search, $options: "i" } },
-        { sku: { $regex: search, $options: "i" } },
-        { barcode: { $regex: search, $options: "i" } },
-        { brand: { $regex: search, $options: "i" } },
-        { description: { $regex: search, $options: "i" } },
+        { name: { $regex: escapeRegex(search), $options: "i" } },
+        { genericName: { $regex: escapeRegex(search), $options: "i" } },
+        { sku: { $regex: escapeRegex(search), $options: "i" } },
+        { barcode: { $regex: escapeRegex(search), $options: "i" } },
+        { brand: { $regex: escapeRegex(search), $options: "i" } },
+        { description: { $regex: escapeRegex(search), $options: "i" } },
       ];
     }
 
@@ -812,11 +813,11 @@ const getPublicProducts = async (req, res) => {
 
     if (search) {
       query.$or = [
-        { name: { $regex: search, $options: "i" } },
-        { genericName: { $regex: search, $options: "i" } },
-        { sku: { $regex: search, $options: "i" } },
-        { barcode: { $regex: search, $options: "i" } },
-        { brand: { $regex: search, $options: "i" } },
+        { name: { $regex: escapeRegex(search), $options: "i" } },
+        { genericName: { $regex: escapeRegex(search), $options: "i" } },
+        { sku: { $regex: escapeRegex(search), $options: "i" } },
+        { barcode: { $regex: escapeRegex(search), $options: "i" } },
+        { brand: { $regex: escapeRegex(search), $options: "i" } },
       ];
     }
 

@@ -1,6 +1,8 @@
 const Customer = require("../model/Customer");
 const { uploadToImageBB } = require("../utils/imagebb");
 const { isMediaUrl } = require("../utils/objectStorage");
+const { escapeRegex } = require("../utils/search");
+const { getCustomerDue } = require("../utils/due");
 
 const IBB_URL_RE = /^https:\/\/i\.ibb\.co\/[A-Za-z0-9]{3,32}\/[^/?#\\]+$/;
 const PROXY_BASE = (process.env.IMAGE_PROXY_BASE || "").replace(/\/+$/, "");
@@ -85,7 +87,7 @@ const getAllCustomers = async (req, res) => {
 
     // Search by name
     if (q) {
-      query.name = { $regex: q, $options: "i" };
+      query.name = { $regex: escapeRegex(q), $options: "i" };
     }
 
     // Search by phone (exact or partial match)
@@ -118,7 +120,7 @@ const getCustomerByPhone = async (req, res) => {
     const phone = req.params.phone.replace(/\D/g, ""); // Remove non-digits
 
     const customer = await Customer.findOne({
-      phone: { $regex: phone, $options: "i" },
+      phone: { $regex: escapeRegex(phone), $options: "i" },
       isActive: true,
     });
 
@@ -144,7 +146,7 @@ const getCustomerById = async (req, res) => {
       return res.status(404).json({ message: "Customer not found" });
     }
 
-    res.json(customer);
+    res.json({ ...customer.toJSON(), dueTotal: await getCustomerDue(customer) });
   } catch (error) {
     console.error("Error fetching customer:", error);
     res.status(500).json({ message: error.message });

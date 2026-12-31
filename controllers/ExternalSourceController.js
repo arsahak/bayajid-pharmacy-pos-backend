@@ -1,5 +1,6 @@
 const SourcedItem = require("../model/SourcedItem");
 const mongoose = require("mongoose");
+const { escapeRegex } = require("../utils/search");
 
 /**
  * Get all sourced items with pagination and filtering
@@ -21,7 +22,7 @@ const getAllSourcedItems = async (req, res) => {
 
     // Search by product name
     if (search) {
-      query.productName = { $regex: search, $options: "i" };
+      query.productName = { $regex: escapeRegex(search), $options: "i" };
     }
 
     const sourcedItems = await SourcedItem.find(query)

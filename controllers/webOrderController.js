@@ -8,6 +8,7 @@ const Sale = require("../model/Sale");
 const { generateCustomerToken } = require("../midleware/customerAuth");
 const { sendSms } = require("../utils/sms");
 const { changeStock } = require("../utils/stock");
+const { escapeRegex } = require("../utils/search");
 
 // Confirms a phone number was OTP-verified via /api/otp/verify within the last 10 minutes
 const isPhoneVerified = (verificationToken, phone) => {
@@ -256,9 +257,9 @@ const getAllWebOrders = async (req, res) => {
     if (status) query.status = status;
     if (search) {
       query.$or = [
-        { orderNo: { $regex: search, $options: "i" } },
-        { customerName: { $regex: search, $options: "i" } },
-        { customerPhone: { $regex: search, $options: "i" } },
+        { orderNo: { $regex: escapeRegex(search), $options: "i" } },
+        { customerName: { $regex: escapeRegex(search), $options: "i" } },
+        { customerPhone: { $regex: escapeRegex(search), $options: "i" } },
       ];
     }
 

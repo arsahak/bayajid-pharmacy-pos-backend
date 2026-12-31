@@ -63,6 +63,11 @@ const settingsSchema = new mongoose.Schema({
   businessType: { type: String, enum: ['retail', 'restaurant', 'pharmacy', 'service'], default: 'retail' },
   logo: String,
   tagline: String,
+  // Printed on the invoice. Not set = the invoice prints its built-in text
+  address: String,
+  phone: String,
+  website: String,
+  proprietor: String,
   
   // Regional Settings
   currency: { type: String, default: 'USD' },

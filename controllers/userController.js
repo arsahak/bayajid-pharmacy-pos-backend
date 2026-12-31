@@ -1,6 +1,7 @@
 const User = require("../model/User");
 const userCache = require("../utils/userCache");
 const { uploadToImageBB } = require("../utils/imagebb");
+const { escapeRegex } = require("../utils/search");
 
 /**
  * Upload profile image to ImageBB
@@ -92,9 +93,9 @@ const getAllUsers = async (req, res) => {
     // Search by name or email
     if (search) {
       query.$or = [
-        { name: { $regex: search, $options: "i" } },
-        { email: { $regex: search, $options: "i" } },
-        { phone: { $regex: search, $options: "i" } },
+        { name: { $regex: escapeRegex(search), $options: "i" } },
+        { email: { $regex: escapeRegex(search), $options: "i" } },
+        { phone: { $regex: escapeRegex(search), $options: "i" } },
       ];
     }
 

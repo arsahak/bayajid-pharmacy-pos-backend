@@ -1,6 +1,7 @@
 const Category = require("../model/Category");
 const Product = require("../model/Product");
 const { uploadToImageBB } = require("../utils/imagebb");
+const { escapeRegex } = require("../utils/search");
 
 /**
  * Check if user has permission
@@ -75,9 +76,9 @@ const getAllCategories = async (req, res) => {
     // Search
     if (search) {
       query.$or = [
-        { name: { $regex: search, $options: "i" } },
-        { description: { $regex: search, $options: "i" } },
-        { slug: { $regex: search, $options: "i" } },
+        { name: { $regex: escapeRegex(search), $options: "i" } },
+        { description: { $regex: escapeRegex(search), $options: "i" } },
+        { slug: { $regex: escapeRegex(search), $options: "i" } },
       ];
     }
 

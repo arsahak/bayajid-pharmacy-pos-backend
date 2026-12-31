@@ -1,4 +1,5 @@
 const Supplier = require("../model/Supplier");
+const { escapeRegex } = require("../utils/search");
 
 /**
  * Get all suppliers with search and filter
@@ -18,20 +19,20 @@ const getAllSuppliers = async (req, res) => {
     // Search by name or company
     if (q) {
       query.$or = [
-        { name: { $regex: q, $options: "i" } },
-        { company: { $regex: q, $options: "i" } },
-        { email: { $regex: q, $options: "i" } }
+        { name: { $regex: escapeRegex(q), $options: "i" } },
+        { company: { $regex: escapeRegex(q), $options: "i" } },
+        { email: { $regex: escapeRegex(q), $options: "i" } }
       ];
     }
 
     // Search by email
     if (email) {
-      query.email = { $regex: email, $options: "i" };
+      query.email = { $regex: escapeRegex(email), $options: "i" };
     }
 
     // Search by phone
     if (phone) {
-      query.phone = { $regex: phone, $options: "i" };
+      query.phone = { $regex: escapeRegex(phone), $options: "i" };
     }
 
     // Pagination

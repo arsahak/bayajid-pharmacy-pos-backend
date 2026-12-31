@@ -1,4 +1,5 @@
 const Brand = require("../model/brands");
+const { escapeRegex } = require("../utils/search");
 
 /**
  * Check if user has permission to perform action
@@ -37,9 +38,9 @@ exports.getAllBrands = async (req, res) => {
     // Search by name, description, or country
     if (search) {
       query.$or = [
-        { name: { $regex: search, $options: "i" } },
-        { description: { $regex: search, $options: "i" } },
-        { country: { $regex: search, $options: "i" } },
+        { name: { $regex: escapeRegex(search), $options: "i" } },
+        { description: { $regex: escapeRegex(search), $options: "i" } },
+        { country: { $regex: escapeRegex(search), $options: "i" } },
       ];
     }
 
@@ -148,7 +149,7 @@ exports.createBrand = async (req, res) => {
 
     // Check if brand already exists
     const existingBrand = await Brand.findOne({
-      name: { $regex: new RegExp(`^${name}$`, "i") },
+      name: { $regex: new RegExp(`^${escapeRegex(name)}$`, "i") },
     });
 
     if (existingBrand) {
@@ -223,7 +224,7 @@ exports.updateBrand = async (req, res) => {
     // Check if new name conflicts with existing brand
     if (name && name !== brand.name) {
       const existingBrand = await Brand.findOne({
-        name: { $regex: new RegExp(`^${name}$`, "i") },
+        name: { $regex: new RegExp(`^${escapeRegex(name)}$`, "i") },
         _id: { $ne: id },
       });
 
