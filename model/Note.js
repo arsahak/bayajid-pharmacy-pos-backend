@@ -9,6 +9,7 @@ const noteSchema = new mongoose.Schema(
     name: { type: String, trim: true, maxlength: 100, default: "" },
     phone: { type: String, trim: true, maxlength: 30, default: "" },
     amount: { type: Number, min: 0, max: 10000000, default: 0 },
+    paid: { type: Number, min: 0, default: 0 }, // how much of the amount came in so far
     note: { type: String, trim: true, maxlength: 1000, default: "" },
     status: { type: String, enum: ["due", "paid"], default: "due", index: true },
     paidAt: Date,

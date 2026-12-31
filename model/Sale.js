@@ -92,5 +92,6 @@ const saleSchema = new mongoose.Schema({
 
 saleSchema.index({ createdAt: -1 });
 saleSchema.index({ storeId: 1, createdAt: -1 });
+saleSchema.index({ status: 1, duePaidAt: 1 }); // the Due List
 
 module.exports = mongoose.model('Sale', saleSchema);
