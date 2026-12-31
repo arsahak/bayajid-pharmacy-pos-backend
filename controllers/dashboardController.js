@@ -123,7 +123,7 @@ const getDashboardOverview = async (req, res) => {
       Inventory.countDocuments(lowStockQuery),
       Inventory.find(lowStockQuery)
         .sort({ quantity: 1, updatedAt: -1 })
-        .populate("productId", "name")
+        .populate("productId", "name brand manufacturer")
         .limit(10),
       // Recent sales (completed + due)
       Sale.find({ ...currentQuery, status: { $ne: "refunded" } })
@@ -394,6 +394,8 @@ const getDashboardOverview = async (req, res) => {
       lowStockProducts: lowStockProducts.map((inv) => ({
         id: inv._id,
         productName: inv.productId?.name || "Unknown",
+        // The shop keeps the company name (SQUARE, ACME...) in the brand field
+        company: inv.productId?.brand || inv.productId?.manufacturer || "",
         currentStock: inv.quantity,
         minStock: inv.minStock,
       })),
