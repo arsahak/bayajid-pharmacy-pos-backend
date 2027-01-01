@@ -1,14 +1,15 @@
 /**
  * Stock changes. Stock is stored in two places that must agree:
  * - Product.stock: the total, used by the POS and the website
- * - Inventory.quantity: the same stock per store. A row exists only for
- *   products that were adjusted at least once.
+ * - Inventory.quantity: the same stock per store. New products get their row
+ *   when they are added; older ones when they are adjusted for the first time.
  *
  * Every sale, refund, adjustment and web order goes through changeStock() so
  * the two cannot drift apart.
  */
 const Inventory = require("../model/Inventory");
 const Product = require("../model/Product");
+const Store = require("../model/Store");
 
 /**
  * Bring the inventory row in line after Product.stock changed by `change`.
@@ -64,6 +65,36 @@ const changeStock = async (product, { storeId, change, allowShort = false, sessi
 };
 
 /**
+ * Give a new product its inventory row, so that the inventory pages and the
+ * low stock alerts know it. The product itself is saved already: a problem here
+ * must not make the user add it again.
+ */
+const openInventory = async (product) => {
+  try {
+    const storeId = product.storeId || (await Store.findOne({ isActive: true }).select("_id").lean())?._id;
+    if (!storeId || (await Inventory.exists({ productId: product._id }))) return null;
+    return await Inventory.create({
+      productId: product._id,
+      storeId,
+      quantity: product.stock,
+      minStock: product.minStock,
+      maxStock: 1000,
+      location: "Main Store",
+      lastRestocked: product.stock > 0 ? new Date() : undefined,
+    });
+  } catch (error) {
+    console.error(`No inventory entry for ${product.name}:`, error.message);
+    return null;
+  }
+};
+
+/** The low stock level was changed on the product form: the alerts read it from the inventory row */
+const syncMinStock = async (product) => {
+  const rows = await Inventory.find({ productId: product._id }).select("_id").lean();
+  if (rows.length === 1) await Inventory.updateOne({ _id: rows[0]._id }, { minStock: product.minStock });
+};
+
+/**
  * Filter for inventory lists and totals: leaves out deleted products, whose
  * inventory rows stay in the database.
  */
@@ -71,4 +102,4 @@ const notDeleted = async () => ({
   productId: { $nin: await Product.distinct("_id", { isActive: false }) },
 });
 
-module.exports = { changeStock, syncInventory, notDeleted };
+module.exports = { changeStock, syncInventory, openInventory, syncMinStock, notDeleted };

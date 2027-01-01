@@ -1,7 +1,7 @@
 const Product = require("../model/Product");
 const posCatalog = require("../utils/posCatalog");
 const { uploadToImageBB } = require("../utils/imagebb");
-const { syncInventory } = require("../utils/stock");
+const { syncInventory, openInventory, syncMinStock } = require("../utils/stock");
 const { escapeRegex } = require("../utils/search");
 
 /**
@@ -52,6 +52,62 @@ const parseLocation = (locationData) => {
   } catch {
     return undefined;
   }
+};
+
+/** Fields of the product form that the user may leave empty or empty again */
+const OPTIONAL_FIELDS = [
+  "sku", "barcode", "description", "subCategory", "brand", "manufacturer", "cost", "wholesalePrice",
+  "purchasePriceBox", "discountPercentage", "hsnCode", "strength", "dosage", "batchNumber",
+  "expiryDate", "manufacturingDate",
+];
+
+/** Splits what the form sent into filled in fields and optional fields left empty */
+const readForm = (body) => {
+  const values = { ...body };
+  const empty = [];
+  for (const [key, value] of Object.entries(values)) {
+    if (typeof value !== "string") continue;
+    values[key] = value.replace(/\r\n/g, "\n"); // browsers send line breaks that way
+    if (OPTIONAL_FIELDS.includes(key) && !value.trim()) {
+      empty.push(key);
+      delete values[key];
+    }
+  }
+  return { values, empty };
+};
+
+/**
+ * Before a product gets a new barcode or SKU: the POS must find one product per
+ * barcode, and a deleted product gives its SKU back.
+ */
+const claimCodes = async ({ barcode, sku }, current = {}) => {
+  const others = current._id ? { _id: { $ne: current._id } } : {};
+  const newBarcode = String(barcode || "").trim();
+  if (newBarcode && newBarcode !== current.barcode) {
+    const other = await Product.findOne({ ...others, barcode: newBarcode, isActive: { $ne: false } }).select("name").lean();
+    if (other) throw new Error(`Barcode ${newBarcode} is already used by "${other.name}"`);
+  }
+  const newSku = String(sku || "").trim();
+  if (newSku && newSku !== current.sku) {
+    await Product.updateOne({ ...others, sku: newSku, isActive: false }, { $unset: { sku: 1 } });
+  }
+};
+
+/** A product with this name, whatever the capitals and spaces */
+const findSameName = (name) => {
+  const words = String(name || "").trim().split(/\s+/).filter(Boolean).map(escapeRegex);
+  if (!words.length) return null;
+  return Product.findOne({ name: new RegExp(`^\\s*${words.join("\\s+")}\\s*$`, "i"), isActive: { $ne: false } })
+    .select("name brand stock")
+    .lean();
+};
+
+/** "category is required" instead of Mongoose's "Product validation failed: category: Path ..." */
+const readableError = (error) => {
+  if (error.code === 11000) return "SKU already exists";
+  const fields = Object.values(error.errors || {});
+  if (!fields.length) return error.message;
+  return fields.map((e) => e.message.replace(/Path `(\w+)`/g, "$1").replace(/\.$/, "")).join(", ");
 };
 
 /**
@@ -478,7 +534,9 @@ const bulkImportProducts = async (req, res) => {
           createdBy: req.userId,
         });
 
+        await claimCodes(product);
         await product.save();
+        if (product.isActive) await openInventory(product);
         results.success.push({
           row: i + 1,
           name: productData.name,
@@ -494,7 +552,8 @@ const bulkImportProducts = async (req, res) => {
         });
         results.errors.push({
           row: i + 1,
-          error: error.code === 11000 ? "Duplicate SKU or Barcode" : error.message,
+          name: productData.name,
+          error: readableError(error),
         });
       }
     }
@@ -552,6 +611,19 @@ const createProduct = async (req, res) => {
       return res.status(permissionError.status).json({ message: permissionError.message });
     }
 
+    const { location: rawLocation, allowSameName, ...restBody } = req.body;
+    const { values } = readForm(restBody);
+    await claimCodes(values);
+
+    // The same name twice is mostly a mistake, so the page asks first
+    const same = String(allowSameName) === "true" ? null : await findSameName(values.name);
+    if (same) {
+      return res.status(409).json({
+        code: "SAME_NAME",
+        message: `"${same.name}"${same.brand ? ` (${same.brand})` : ""} is already in the product list with stock ${same.stock || 0}.`,
+      });
+    }
+
     // Upload images
     let mainImageData = null;
     let featureImagesData = [];
@@ -574,10 +646,9 @@ const createProduct = async (req, res) => {
       }
     }
 
-    // Create product data - extract location separately to ensure proper parsing
-    const { location: rawLocation, ...restBody } = req.body;
+    // Create product data
     const productData = {
-      ...restBody,
+      ...values,
       mainImage: mainImageData,
       featureImages: featureImagesData,
       tags: parseArray(req.body.tags),
@@ -598,6 +669,7 @@ const createProduct = async (req, res) => {
 
     const product = new Product(productData);
     await product.save();
+    await openInventory(product);
 
     const newProduct = await Product.findById(product._id)
       .populate("createdBy", "name email")
@@ -609,10 +681,7 @@ const createProduct = async (req, res) => {
     res.status(201).json(newProduct);
   } catch (error) {
     console.error("Error creating product:", error);
-    if (error.code === 11000) {
-      return res.status(400).json({ message: "SKU already exists" });
-    }
-    res.status(400).json({ message: error.message });
+    res.status(400).json({ message: readableError(error) });
   }
 };
 
@@ -626,13 +695,19 @@ const updateProduct = async (req, res) => {
       return res.status(permissionError.status).json({ message: permissionError.message });
     }
 
-    // Find existing product
-    const existingProduct = await Product.findById(req.params.id);
+    // Find existing product. A deleted one stays deleted, also when somebody
+    // still had its edit page open.
+    const notDeleted = { _id: req.params.id, isActive: { $ne: false } };
+    const existingProduct = await Product.findOne(notDeleted);
     if (!existingProduct) {
-      return res.status(404).json({ message: "Product not found" });
+      return res.status(404).json({ message: "Product not found. It may have been deleted." });
     }
 
-    let mainImageData = existingProduct.mainImage;
+    const { location: rawLocation, removeMainImage, ...restBody } = req.body;
+    const { values, empty } = readForm(restBody);
+    await claimCodes(values, existingProduct);
+
+    let mainImageData = null;
     let featureImagesData = existingProduct.featureImages || [];
 
     // Upload new images if provided
@@ -708,14 +783,11 @@ const updateProduct = async (req, res) => {
       }
     }
 
-    // Update product data - extract location separately to ensure proper parsing
-    const { location: rawLocation, ...restBody } = req.body;
-    const updateData = {
-      ...restBody,
-      mainImage: mainImageData,
-      featureImages: featureImagesData,
-      updatedBy: req.userId,
-    };
+    // Update product data. Fields that were emptied on the form are removed.
+    const updateData = { ...values, updatedBy: req.userId };
+    if (mainImageData) updateData.mainImage = mainImageData;
+    else if (removeMainImage === "true") empty.push("mainImage");
+    if (req.files?.featureImages?.length) updateData.featureImages = featureImagesData;
 
     // Parse arrays and objects
     if (req.body.tags) updateData.tags = parseArray(req.body.tags);
@@ -728,9 +800,13 @@ const updateProduct = async (req, res) => {
       updateData.location = parseLocation(rawLocation);
       console.log("📍 Update - Location raw:", rawLocation);
       console.log("📍 Update - Location parsed:", updateData.location);
+    } else if (rawLocation === "") {
+      empty.push("location");
     }
 
-    const product = await Product.findByIdAndUpdate(req.params.id, updateData, {
+    const update = { $set: updateData };
+    if (empty.length) update.$unset = Object.fromEntries(empty.map((field) => [field, 1]));
+    const product = await Product.findOneAndUpdate(notDeleted, update, {
       returnDocument: "after",
       runValidators: true,
     })
@@ -738,21 +814,23 @@ const updateProduct = async (req, res) => {
       .populate("updatedBy", "name email")
       .populate("storeId", "name address");
 
+    if (!product) {
+      return res.status(404).json({ message: "Product not found. It may have been deleted." });
+    }
+
     // Stock typed on the product form: keep the inventory entry equal
     const stockChange = product.stock - existingProduct.stock;
     if (stockChange !== 0) {
       await syncInventory(product, { change: stockChange, allowShort: true });
     }
+    if (product.minStock !== existingProduct.minStock) await syncMinStock(product);
 
     console.log(`✅ Product updated: ${product.name} by ${req.user.name}`);
 
     res.json(product);
   } catch (error) {
     console.error("Error updating product:", error);
-    if (error.code === 11000) {
-      return res.status(400).json({ message: "SKU already exists" });
-    }
-    res.status(400).json({ message: error.message });
+    res.status(400).json({ message: readableError(error) });
   }
 };
 
@@ -766,8 +844,8 @@ const deleteProduct = async (req, res) => {
       return res.status(permissionError.status).json({ message: permissionError.message });
     }
 
-    const product = await Product.findByIdAndUpdate(
-      req.params.id,
+    const product = await Product.findOneAndUpdate(
+      { _id: req.params.id, isActive: { $ne: false } },
       {
         isActive: false,
         deletedBy: req.userId,
