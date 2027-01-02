@@ -9,6 +9,9 @@ router.get("/stats/summary", auth, requirePermission("canViewInventory", "canMan
 // GET /api/inventory/alerts/low-stock - Get low stock items
 router.get("/alerts/low-stock", auth, requirePermission("canViewInventory", "canManageInventory", "canAdjustStock"), inventoryController.getLowStockItems);
 
+// GET /api/inventory/alerts/low-stock/companies - Low stock items counted per company
+router.get("/alerts/low-stock/companies", auth, requirePermission("canViewInventory", "canManageInventory", "canAdjustStock"), inventoryController.getLowStockCompanies);
+
 // GET /api/inventory - Get all inventory
 router.get("/", auth, requirePermission("canViewInventory", "canManageInventory", "canAdjustStock"), inventoryController.getAllInventory);
 

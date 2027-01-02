@@ -2,6 +2,7 @@ const mongoose = require("mongoose");
 const Inventory = require("../model/Inventory");
 const Product = require("../model/Product");
 const { changeStock, notDeleted } = require("../utils/stock");
+const { lowStockFilter, lowStockByCompany, lowStockOfCompany } = require("../utils/company");
 
 /**
  * Get all inventory for a store with filters
@@ -70,24 +71,31 @@ const getInventoryByStore = async (req, res) => {
 };
 
 /**
- * Get low stock items
+ * Get low stock items; of one company, best selling first, when `company` is
+ * given ("" = products without a company name)
  */
 const getLowStockItems = async (req, res) => {
   try {
-    const { storeId } = req.query;
+    const { storeId, company } = req.query;
+    if (company !== undefined) return res.json(await lowStockOfCompany(company, storeId));
 
-    const query = {
-      ...(await notDeleted()),
-      $expr: { $lte: ["$quantity", "$minStock"] },
-    };
-    if (storeId) query.storeId = storeId;
-
-    const lowStockItems = await Inventory.find(query)
+    const lowStockItems = await Inventory.find(await lowStockFilter(storeId))
       .populate("productId", "name sku barcode category price")
       .populate("storeId", "name")
       .sort({ quantity: 1 });
 
     res.json(lowStockItems);
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
+/**
+ * Get the companies with low stock items, best selling company first
+ */
+const getLowStockCompanies = async (req, res) => {
+  try {
+    res.json(await lowStockByCompany(req.query.storeId));
   } catch (error) {
     res.status(500).json({ message: error.message });
   }
@@ -377,6 +385,7 @@ module.exports = {
   getAllInventory,
   getInventoryByStore,
   getLowStockItems,
+  getLowStockCompanies,
   getInventoryStats,
   adjustInventory,
   batchAdjustInventory,

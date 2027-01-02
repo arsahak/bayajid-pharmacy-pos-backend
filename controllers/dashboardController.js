@@ -3,10 +3,9 @@ const Sale = require("../model/Sale");
 const Order = require("../model/Order");
 const Customer = require("../model/Customer");
 const Product = require("../model/Product");
-const Inventory = require("../model/Inventory");
 const Supplier = require("../model/Supplier");
 const SourcedItem = require("../model/SourcedItem");
-const { notDeleted } = require("../utils/stock");
+const { lowStockByCompany } = require("../utils/company");
 
 /**
  * Get dashboard overview data
@@ -78,12 +77,6 @@ const getDashboardOverview = async (req, res) => {
       createdAt: { $gte: todayStart, $lte: todayEnd },
     };
 
-    const lowStockQuery = {
-      ...(await notDeleted()),
-      ...(storeId && { storeId }),
-      $expr: { $lte: ["$quantity", "$minStock"] },
-    };
-
     // Fetch all data in parallel
     const [
       currentSales,
@@ -93,8 +86,7 @@ const getDashboardOverview = async (req, res) => {
       todayOrderCount,
       totalCustomers,
       totalSuppliers,
-      lowStockCount,
-      lowStockProducts,
+      lowStock,
       recentSales,
       topProducts,
       // Sales returns
@@ -119,12 +111,8 @@ const getDashboardOverview = async (req, res) => {
       // Customer / supplier totals
       Customer.countDocuments({ isActive: true }),
       Supplier.countDocuments({ isActive: true }),
-      // Low stock: how many, and the 10 lowest
-      Inventory.countDocuments(lowStockQuery),
-      Inventory.find(lowStockQuery)
-        .sort({ quantity: 1, updatedAt: -1 })
-        .populate("productId", "name brand manufacturer")
-        .limit(10),
+      // Low stock per company, best selling company first
+      lowStockByCompany(storeId),
       // Recent sales (completed + due)
       Sale.find({ ...currentQuery, status: { $ne: "refunded" } })
         .sort({ createdAt: -1 })
@@ -368,7 +356,7 @@ const getDashboardOverview = async (req, res) => {
         suppliers: totalSuppliers,
         customers: totalCustomers,
         orders: currentOrderCount,
-        lowStockItems: lowStockCount,
+        lowStockItems: lowStock.items,
       },
 
       // Customer analytics
@@ -391,14 +379,9 @@ const getDashboardOverview = async (req, res) => {
         revenue: product.totalRevenue,
       })),
 
-      lowStockProducts: lowStockProducts.map((inv) => ({
-        id: inv._id,
-        productName: inv.productId?.name || "Unknown",
-        // The shop keeps the company name (SQUARE, ACME...) in the brand field
-        company: inv.productId?.brand || inv.productId?.manufacturer || "",
-        currentStock: inv.quantity,
-        minStock: inv.minStock,
-      })),
+      // The first companies only: the low stock page shows them all
+      lowStockCompanies: lowStock.companies.slice(0, 8),
+      lowStockCompanyCount: lowStock.companyCount,
 
       // Date range info
       dateRange: {
